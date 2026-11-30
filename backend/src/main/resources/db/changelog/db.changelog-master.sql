@@ -907,3 +907,100 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS secrets_llm_batch_timeout_minutes 
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS dast_llm_batch_timeout_minutes INTEGER NOT NULL DEFAULT 30;
 --changeset siewer:finding-fingerprint
 ALTER TABLE finding ADD COLUMN IF NOT EXISTS fingerprint VARCHAR(64);
+
+--changeset siewer:finding-lifecycle
+-- When a finding was fixed (disappeared from the scans), suppressed and last reported, and how often it came back.
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP;
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS suppressed_at TIMESTAMP;
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP;
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS reopen_count INTEGER NOT NULL DEFAULT 0;
+-- Before this change the last status change was only visible as updated_date, the best estimate of these dates.
+UPDATE finding SET resolved_at = updated_date WHERE status = 'REMOVED' AND resolved_at IS NULL;
+UPDATE finding SET suppressed_at = updated_date WHERE status = 'SUPRESSED' AND suppressed_at IS NULL;
+UPDATE finding SET last_seen_at = updated_date WHERE status <> 'REMOVED' AND last_seen_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_finding_coderepo_status ON finding (coderepo_id, status);
+CREATE INDEX IF NOT EXISTS idx_finding_cloud_subscription_status ON finding (cloud_subscription_id, status);
+CREATE INDEX IF NOT EXISTS idx_finding_inserted_date ON finding (inserted_date);
+CREATE INDEX IF NOT EXISTS idx_finding_resolved_at ON finding (resolved_at);
+
+--changeset siewer:finding-event
+-- Every change of a finding's status, kept to measure what was fixed, suppressed and reopened over time.
+CREATE TABLE finding_event (
+    id BIGSERIAL PRIMARY KEY,
+    finding_id BIGINT NOT NULL REFERENCES finding (id) ON DELETE CASCADE,
+    coderepo_id BIGINT,
+    coderepo_branch_id BIGINT,
+    cloud_subscription_id BIGINT,
+    source VARCHAR(20) NOT NULL,
+    severity VARCHAR(20) NOT NULL,
+    from_status VARCHAR(20) NOT NULL,
+    to_status VARCHAR(20) NOT NULL,
+    suppressed_reason VARCHAR(20),
+    occurred_at TIMESTAMP NOT NULL
+);
+CREATE INDEX idx_finding_event_finding ON finding_event (finding_id);
+CREATE INDEX idx_finding_event_occurred_at ON finding_event (occurred_at);
+CREATE INDEX idx_finding_event_coderepo_occurred_at ON finding_event (coderepo_id, occurred_at);
+
+--changeset siewer:sla-policy
+-- Days within which a finding of a severity is to be fixed; a team row overrides the global one (team_id NULL).
+CREATE TABLE sla_policy (
+    id BIGSERIAL PRIMARY KEY,
+    team_id BIGINT REFERENCES team (id) ON DELETE CASCADE,
+    severity VARCHAR(20) NOT NULL,
+    days INTEGER NOT NULL CHECK (days > 0),
+    at_risk_days INTEGER NOT NULL CHECK (at_risk_days >= 0)
+);
+CREATE UNIQUE INDEX ux_sla_policy_team_severity ON sla_policy (COALESCE(team_id, 0), severity);
+INSERT INTO sla_policy (team_id, severity, days, at_risk_days) VALUES (NULL, 'CRITICAL', 15, 3);
+INSERT INTO sla_policy (team_id, severity, days, at_risk_days) VALUES (NULL, 'HIGH', 30, 6);
+INSERT INTO sla_policy (team_id, severity, days, at_risk_days) VALUES (NULL, 'MEDIUM', 90, 18);
+INSERT INTO sla_policy (team_id, severity, days, at_risk_days) VALUES (NULL, 'LOW', 180, 36);
+
+--changeset siewer:finding-daily-snapshot
+-- Open findings of each repository (default branch) and cloud subscription per day, source and severity.
+CREATE TABLE finding_daily_snapshot (
+    id BIGSERIAL PRIMARY KEY,
+    snapshot_date DATE NOT NULL,
+    coderepo_id BIGINT REFERENCES coderepo (id) ON DELETE CASCADE,
+    cloud_subscription_id BIGINT REFERENCES cloud_subscription (id) ON DELETE CASCADE,
+    source VARCHAR(20) NOT NULL,
+    severity VARCHAR(20) NOT NULL,
+    open_count INTEGER NOT NULL,
+    exploitable_open INTEGER NOT NULL DEFAULT 0,
+    breached_open INTEGER NOT NULL DEFAULT 0,
+    age_0_7 INTEGER NOT NULL DEFAULT 0,
+    age_8_30 INTEGER NOT NULL DEFAULT 0,
+    age_31_90 INTEGER NOT NULL DEFAULT 0,
+    age_91_180 INTEGER NOT NULL DEFAULT 0,
+    age_over_180 INTEGER NOT NULL DEFAULT 0,
+    -- Rebuilt from the older per-repository statistics: counts only, without ages, exploitability or SLA.
+    backfilled BOOLEAN NOT NULL DEFAULT FALSE,
+    CHECK ((coderepo_id IS NULL) <> (cloud_subscription_id IS NULL))
+);
+CREATE INDEX idx_finding_daily_snapshot_date ON finding_daily_snapshot (snapshot_date);
+CREATE INDEX idx_finding_daily_snapshot_coderepo_date ON finding_daily_snapshot (coderepo_id, snapshot_date);
+CREATE INDEX idx_finding_daily_snapshot_cloud_date ON finding_daily_snapshot (cloud_subscription_id, snapshot_date);
+-- History from code_repo_finding_stats: the last snapshot of each repository and day, LOW standing for "rest".
+INSERT INTO finding_daily_snapshot (snapshot_date, coderepo_id, source, severity, open_count, backfilled)
+SELECT s.day, s.coderepo_id, c.source, c.severity, c.open_count, TRUE
+FROM (SELECT DISTINCT ON (coderepo_id, CAST(date_inserted AS DATE)) *, CAST(date_inserted AS DATE) AS day
+      FROM code_repo_finding_stats
+      ORDER BY coderepo_id, CAST(date_inserted AS DATE), date_inserted DESC) s
+CROSS JOIN LATERAL (VALUES
+    ('SAST', 'CRITICAL', s.sast_critical), ('SAST', 'HIGH', s.sast_high), ('SAST', 'MEDIUM', s.sast_medium), ('SAST', 'LOW', s.sast_rest),
+    ('SCA', 'CRITICAL', s.sca_critical), ('SCA', 'HIGH', s.sca_high), ('SCA', 'MEDIUM', s.sca_medium), ('SCA', 'LOW', s.sca_rest),
+    ('IAC', 'CRITICAL', s.iac_critical), ('IAC', 'HIGH', s.iac_high), ('IAC', 'MEDIUM', s.iac_medium), ('IAC', 'LOW', s.iac_rest),
+    ('SECRETS', 'CRITICAL', s.secrets_critical), ('SECRETS', 'HIGH', s.secrets_high), ('SECRETS', 'MEDIUM', s.secrets_medium), ('SECRETS', 'LOW', s.secrets_rest),
+    ('GITLAB_SCANNER', 'CRITICAL', s.gitlab_critical), ('GITLAB_SCANNER', 'HIGH', s.gitlab_high), ('GITLAB_SCANNER', 'MEDIUM', s.gitlab_medium), ('GITLAB_SCANNER', 'LOW', s.gitlab_rest),
+    ('DAST', 'CRITICAL', s.dast_critical), ('DAST', 'HIGH', s.dast_high), ('DAST', 'MEDIUM', s.dast_medium), ('DAST', 'LOW', s.dast_rest)
+) AS c (source, severity, open_count)
+WHERE c.open_count > 0;
+-- History from cloud_subscription_finding_stats, which counted critical and high findings only.
+INSERT INTO finding_daily_snapshot (snapshot_date, cloud_subscription_id, source, severity, open_count, backfilled)
+SELECT s.day, s.cloud_subscription_id, 'CLOUD_SCANNER', c.severity, c.open_count, TRUE
+FROM (SELECT DISTINCT ON (cloud_subscription_id, CAST(date_inserted AS DATE)) *, CAST(date_inserted AS DATE) AS day
+      FROM cloud_subscription_finding_stats
+      ORDER BY cloud_subscription_id, CAST(date_inserted AS DATE), date_inserted DESC) s
+CROSS JOIN LATERAL (VALUES ('CRITICAL', s.critical_findings), ('HIGH', s.high_findings)) AS c (severity, open_count)
+WHERE c.open_count > 0;

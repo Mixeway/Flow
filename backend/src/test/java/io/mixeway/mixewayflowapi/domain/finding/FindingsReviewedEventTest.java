@@ -4,6 +4,7 @@ import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepoBranch;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
 import io.mixeway.mixewayflowapi.db.entity.Vulnerability;
+import io.mixeway.mixewayflowapi.db.repository.FindingEventRepository;
 import io.mixeway.mixewayflowapi.db.repository.FindingRepository;
 import io.mixeway.mixewayflowapi.domain.jira.JiraTicketLifecycleService;
 import jakarta.persistence.EntityManager;
@@ -45,7 +46,7 @@ class FindingsReviewedEventTest {
     void setUp() {
         findingRepository = mock(FindingRepository.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
-        updateFindingService = new UpdateFindingService(findingRepository, mock(EntityManager.class),
+        updateFindingService = new UpdateFindingService(findingRepository, mock(FindingEventRepository.class), mock(EntityManager.class),
                 mock(JiraTicketLifecycleService.class), eventPublisher);
 
         repo = mock(CodeRepo.class);

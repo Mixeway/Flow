@@ -3,6 +3,7 @@ package io.mixeway.mixewayflowapi.domain.finding;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepoBranch;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
+import io.mixeway.mixewayflowapi.db.repository.FindingEventRepository;
 import io.mixeway.mixewayflowapi.db.repository.FindingRepository;
 import io.mixeway.mixewayflowapi.domain.jira.JiraTicketLifecycleService;
 import jakarta.persistence.EntityManager;
@@ -20,6 +21,7 @@ import java.util.List;
 @Log4j2
 public class UpdateFindingService {
     private final FindingRepository findingRepository;
+    private final FindingEventRepository findingEventRepository;
     private final EntityManager entityManager;
     private final JiraTicketLifecycleService jiraTicketLifecycleService;
     private final ApplicationEventPublisher eventPublisher;
@@ -53,6 +55,8 @@ public class UpdateFindingService {
         // Likewise the branches whose open findings are about to be suppressed.
         List<Long> reviewedBranchIds = findingRepository.findBranchIdsWithOpenFinding(codeRepoId, vulnId, location);
 
+        // The bulk update below bypasses the findings, so their history is written here.
+        findingEventRepository.recordBulkSuppression(codeRepoId, vulnId, location, parsedReason.name());
         int affected = findingRepository.bulkSuppressInRepoForSameVulnAndLocation(
                 codeRepoId, vulnId, location, parsedReason, suppressedUntil
         );

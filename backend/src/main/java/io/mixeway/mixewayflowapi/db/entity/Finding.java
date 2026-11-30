@@ -1,16 +1,20 @@
 package io.mixeway.mixewayflowapi.db.entity;
 
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.springframework.data.domain.AfterDomainEventPublication;
+import org.springframework.data.domain.DomainEvents;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 @Entity
@@ -135,6 +139,27 @@ public final class Finding {
     @Column(name = "jira_ticket_key", length = 50)
     private String jiraTicketKey;
 
+    /** When the finding stopped being reported by the scans; cleared when it comes back. */
+    @Column(name = "resolved_at")
+    private LocalDateTime resolvedAt;
+
+    /** When the finding was suppressed; cleared when the suppression is lifted. */
+    @Column(name = "suppressed_at")
+    private LocalDateTime suppressedAt;
+
+    /** When a scan last reported the finding. */
+    @Column(name = "last_seen_at")
+    private LocalDateTime lastSeenAt;
+
+    /** How many times the finding came back after it had been fixed. */
+    @Column(name = "reopen_count", nullable = false)
+    private int reopenCount;
+
+    /** Status changes not yet published; the repository publishes them when the finding is saved. */
+    @Transient
+    @Getter(AccessLevel.NONE)
+    private final List<StatusChange> statusChanges = new ArrayList<>();
+
     @OneToMany(mappedBy = "finding", cascade = CascadeType.ALL, orphanRemoval = true)
     @ToString.Exclude
     private final List<Comment> comments = new ArrayList<>();
@@ -192,7 +217,52 @@ public final class Finding {
             this.suppressedReason = suppressedReason;
             this.suppressedUntil = suppressedUntil;
         }
+        changeStatus(newStatus);
+    }
+
+    /**
+     * Every status change goes through here, so the finding always knows when it was fixed, suppressed or
+     * came back, and each change is published as a {@link StatusChange} when the finding is saved.
+     */
+    private void changeStatus(Status newStatus) {
+        Status previous = this.status;
         this.status = newStatus;
+        if (previous == newStatus) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (previous == Status.REMOVED) {
+            this.resolvedAt = null;
+            this.reopenCount++;
+        }
+        if (previous == Status.SUPRESSED) {
+            this.suppressedAt = null;
+        }
+        if (newStatus == Status.REMOVED) {
+            this.resolvedAt = now;
+        }
+        if (newStatus == Status.SUPRESSED) {
+            this.suppressedAt = now;
+        }
+        statusChanges.add(new StatusChange(this, previous, newStatus,
+                newStatus == Status.SUPRESSED ? suppressedReason : null, now));
+    }
+
+    @DomainEvents
+    List<StatusChange> statusChanges() {
+        return List.copyOf(statusChanges);
+    }
+
+    @AfterDomainEventPublication
+    void clearStatusChanges() {
+        statusChanges.clear();
+    }
+
+    @PrePersist
+    protected void onCreate() {
+        if (this.lastSeenAt == null) {
+            this.lastSeenAt = LocalDateTime.now();
+        }
     }
 
     @PreUpdate
@@ -205,16 +275,13 @@ public final class Finding {
     }
 
     public void suppress(String reason, LocalDate suppressedUntil){
-        if (reason.equals(SuppressedReason.ACCEPTED.toString())){
-            this.status = Status.SUPRESSED;
-            this.suppressedReason = SuppressedReason.ACCEPTED;
-        } else if ( reason.equals(SuppressedReason.FALSE_POSITIVE.toString())){
-            this.status = Status.SUPRESSED;
-            this.suppressedReason = SuppressedReason.FALSE_POSITIVE;
-        } else if ( reason.equals(SuppressedReason.WONT_FIX.toString())){
-            this.status = Status.SUPRESSED;
-            this.suppressedReason = SuppressedReason.WONT_FIX;
-        }
+        Arrays.stream(SuppressedReason.values())
+                .filter(suppressedReason -> suppressedReason.toString().equals(reason))
+                .findFirst()
+                .ifPresent(suppressedReason -> {
+                    this.suppressedReason = suppressedReason;
+                    changeStatus(Status.SUPRESSED);
+                });
         if (this.status == Status.SUPRESSED) {
             this.suppressedUntil = suppressedUntil;
         }
@@ -235,6 +302,7 @@ public final class Finding {
 
     public void noteFindingDetected() {
         this.updatedDate = LocalDateTime.now();
+        this.lastSeenAt = this.updatedDate;
     }
 
     public void setJiraTicketKey(String jiraTicketKey) {
@@ -258,4 +326,9 @@ public final class Finding {
         this.aiVerificationRecommendation = finding.getAiVerificationRecommendation();
     }
 
+
+    /** A change of the finding's status, recorded when the finding is saved. */
+    public record StatusChange(Finding finding, Status from, Status to, SuppressedReason suppressedReason,
+                               LocalDateTime occurredAt) {
+    }
 }

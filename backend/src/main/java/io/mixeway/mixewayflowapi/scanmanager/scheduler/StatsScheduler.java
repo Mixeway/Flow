@@ -1,5 +1,6 @@
 package io.mixeway.mixewayflowapi.scanmanager.scheduler;
 
+import io.mixeway.mixewayflowapi.domain.findingsnapshot.TakeFindingSnapshotService;
 import io.mixeway.mixewayflowapi.db.entity.*;
 import io.mixeway.mixewayflowapi.domain.cloudsubscription.FindCloudSubscriptionService;
 import io.mixeway.mixewayflowapi.domain.cloudsubscriptionfindingstats.CreateCloudSubscriptionFindingStatsService;
@@ -29,6 +30,16 @@ public class StatsScheduler {
     private final CreateCodeRepoFindingStatsService createCodeRepoFindingStatsService;
     private final FindCloudSubscriptionService findCloudSubscriptionService;
     private final CreateCloudSubscriptionFindingStatsService createCloudSubscriptionFindingStatsService;
+    private final TakeFindingSnapshotService takeFindingSnapshotService;
+
+    /**
+     * Every day at 3:15 AM, records the open findings of every repository and cloud subscription
+     * per source and severity, the history the statistics trends are drawn from.
+     */
+    @Scheduled(cron = "0 15 3 * * ?")
+    public void takeFindingSnapshot() {
+        takeFindingSnapshotService.takeSnapshot();
+    }
 
     /**
      * Scheduled task that runs every day at 2 AM.
