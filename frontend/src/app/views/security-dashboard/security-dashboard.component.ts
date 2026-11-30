@@ -188,7 +188,7 @@ export class SecurityDashboardComponent implements OnInit {
       summary: this.statsService.getVulnerabilitySummary(this.selectedTeamId),
       trend: this.statsService.getVulnerabilityTrend(this.selectedTeamId, this.timeRange),
       topRepos: this.statsService.getTopVulnerableRepos(this.selectedTeamId, 10),
-      teamsSummary: this.statsService.getTeamsSummary(),
+      teamsSummary: this.statsService.getTeamsSummary(this.selectedTeamId),
       topReposDetailed: this.statsService.getTopReposDetailed(this.selectedTeamId, 20),
       vulnsSast: this.statsService.getTopVulnerabilities(this.selectedTeamId, 'SAST', 20),
       vulnsSca: this.statsService.getTopVulnerabilities(this.selectedTeamId, 'SCA', 20),
@@ -345,14 +345,15 @@ export class SecurityDashboardComponent implements OnInit {
    */
   prepareSourceDistributionChart(): void {
     // Create a doughnut chart showing distribution by source
-    const labels = ['SAST', 'SCA', 'IaC', 'Secrets','DAST'];
+    const labels = ['SAST', 'SCA', 'IaC', 'Secrets', 'DAST', 'GitLab'];
 
     const data = [
       this.summaryData.sastTotal || 0,
       this.summaryData.scaTotal || 0,
       this.summaryData.iacTotal || 0,
       this.summaryData.secretsTotal || 0,
-      this.summaryData.dastTotal || 0
+      this.summaryData.dastTotal || 0,
+      this.summaryData.gitlabTotal || 0
     ];
 
     this.sourceDistributionChartData = {
@@ -365,14 +366,16 @@ export class SecurityDashboardComponent implements OnInit {
             '#0dcaf0', // Cyan for SCA
             '#6610f2', // Purple for IaC
             '#d63384',  // Pink for Secrets
-            '#8B4513' // Brown for DAST
+            '#8B4513', // Brown for DAST
+            '#fc6d26'  // Orange for GitLab
           ],
           hoverBackgroundColor: [
             '#1ba87e', // Darker teal on hover
             '#0bb2d4', // Darker cyan on hover
             '#570dcf', // Darker purple on hover
             '#b92c72',  // Darker pink on hover
-            '#6E3B0E'  //Darker Brown on hover
+            '#6E3B0E',  //Darker Brown on hover
+            '#d9581c'  // Darker orange on hover
           ]
         }
       ]

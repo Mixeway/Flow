@@ -31,22 +31,12 @@ public class PermissionFactory {
         UserInfo userInfo = findUserService.findUser(principal.getName());
         UserRole adminRole = findRoleService.findUserRole("ADMIN");
 
-        // In SaaS mode, admins only see teams from their organizations
-        if (appConfigService.isSaasMode()) {
-            if (userInfo.getRoles().contains(adminRole)) {
-                return teamRepository.findAll();
-            } else {
-                // Regular users only see teams they belong to
-                return userInfo.getTeams().stream().toList();
-            }
-        } else {
-            // STANDALONE mode - existing logic
-            if (userInfo.getRoles().contains(adminRole)) {
-                return teamRepository.findAll();
-            } else {
-                return userInfo.getTeams().stream().toList();
-            }
+        // ADMIN operates the whole platform, in SaaS mode as well: there every organization is run by
+        // TEAM_MANAGERs, who like regular users see only the teams they belong to.
+        if (userInfo.getRoles().contains(adminRole)) {
+            return teamRepository.findAll();
         }
+        return userInfo.getTeams().stream().toList();
     }
 
     public Page<Team> findTeams(Principal principal, Pageable pageable) {

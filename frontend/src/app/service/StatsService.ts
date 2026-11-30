@@ -62,9 +62,14 @@ export class StatsService {
 
     /**
      * Get vulnerability statistics grouped by team
+     * @param teamId Optional team ID to limit the result to that team
      */
-    getTeamsSummary(): Observable<any[]> {
-        return this.http.get<any[]>(`${this.apiBaseUrl}/teams-summary`);
+    getTeamsSummary(teamId: number | null = null): Observable<any[]> {
+        let params = new HttpParams();
+        if (teamId !== null) {
+            params = params.append('teamId', teamId.toString());
+        }
+        return this.http.get<any[]>(`${this.apiBaseUrl}/teams-summary`, { params });
     }
     /**
      * Get dashboard metrics including team count, scan counts, etc.

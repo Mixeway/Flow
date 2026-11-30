@@ -11,8 +11,8 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 @Repository
 public interface CodeRepoFindingStatsRepository extends CrudRepository<CodeRepoFindingStats, Long> {
@@ -69,20 +69,20 @@ public interface CodeRepoFindingStatsRepository extends CrudRepository<CodeRepoF
 
 
     /**
-     * Find all stats for a specific repository after a given date
-     */
-    List<CodeRepoFindingStats> findByCodeRepoAndDateInsertedAfter(CodeRepo codeRepo, LocalDateTime date);
-
-    /**
-     * Find the most recent stats record for a repository
-     */
-    Optional<CodeRepoFindingStats> findTopByCodeRepoOrderByDateInsertedDesc(CodeRepo codeRepo);
-
-    /**
      * Find all stats for a specific repository
      */
     List<CodeRepoFindingStats> findByCodeRepoOrderByDateInsertedDesc(CodeRepo codeRepo);
 
     void deleteByCodeRepo(CodeRepo codeRepo);
+
+    /** Snapshots of the given repositories taken after the date, oldest first. */
+    @Query("SELECT s FROM CodeRepoFindingStats s WHERE s.codeRepo.id IN :repoIds AND s.dateInserted > :after ORDER BY s.dateInserted")
+    List<CodeRepoFindingStats> findByCodeRepoIdsInsertedAfter(@Param("repoIds") Collection<Long> repoIds,
+                                                              @Param("after") LocalDateTime after);
+
+    /** The newest snapshot of each of the given repositories that has one. */
+    @Query("SELECT s FROM CodeRepoFindingStats s WHERE s.codeRepo.id IN :repoIds AND s.dateInserted = "
+            + "(SELECT MAX(l.dateInserted) FROM CodeRepoFindingStats l WHERE l.codeRepo = s.codeRepo)")
+    List<CodeRepoFindingStats> findLatestByCodeRepoIds(@Param("repoIds") Collection<Long> repoIds);
 
 }

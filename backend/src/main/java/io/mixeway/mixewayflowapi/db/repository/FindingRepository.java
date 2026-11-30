@@ -223,6 +223,7 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
 
     void deleteByCodeRepo(CodeRepo codeRepo);
 
+    /** Open findings on the default branch of each repository, by scanner, most findings first. */
     @Query(value = """
         SELECT
             cr.id   AS repo_id,
@@ -239,6 +240,7 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
             COUNT(*) AS total
         FROM finding f
         JOIN coderepo cr ON f.coderepo_id = cr.id
+                        AND f.coderepo_branch_id = cr.default_branch_id
         JOIN team t      ON cr.team_id    = t.id
         WHERE f.status IN ('NEW','EXISTING')
           AND f.coderepo_id IN (:repoIds)
@@ -249,6 +251,7 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
     List<Object[]> findTopReposDetailed(@Param("repoIds") List<Long> repoIds,
                                         @Param("lim") int lim);
 
+    /** The vulnerabilities a scanner reports most often among open findings on the repositories' default branches. */
     @Query(value = """
         SELECT
             v.id       AS vuln_id,
@@ -257,6 +260,8 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
             COUNT(*)   AS cnt
         FROM finding f
         JOIN vulnerability v ON f.vulnerability_id = v.id
+        JOIN coderepo cr     ON f.coderepo_id = cr.id
+                            AND f.coderepo_branch_id = cr.default_branch_id
         WHERE f.status IN ('NEW','EXISTING')
           AND f.source = :source
           AND f.coderepo_id IN (:repoIds)
