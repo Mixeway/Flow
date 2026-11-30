@@ -24,7 +24,7 @@ export const routes: Routes = [
       },
       {
         path: 'stats',
-        loadChildren: () => import('./views/security-dashboard/routes').then((m) => m.routes)
+        loadChildren: () => import('./views/statistics/routes').then((m) => m.routes)
       },
       {
         path: 'show-repo/:id',

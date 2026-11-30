@@ -1,0 +1,36 @@
+<div class="stats-page">
+  <header class="stats-header">
+    <div>
+      <h1>Statistics</h1>
+      <p class="stats-subtitle">Findings of the teams and repositories you can access</p>
+    </div>
+    <a class="legacy-link" routerLink="/stats/legacy">Previous statistics page</a>
+  </header>
+
+  <app-stats-filter-bar *ngIf="filter" [filter]="filter" [range]="range" [options]="options"
+                        (changed)="changeFilter($event)" (reset)="resetFilters()"></app-stats-filter-bar>
+
+  <c-tabs [activeItemKey]="tab" (activeItemKeyChange)="changeTab($event)">
+    <c-tabs-list variant="underline-border" class="stats-tabs">
+      <button cTab itemKey="overview">Overview</button>
+      <button cTab itemKey="remediation">Remediation &amp; SLA</button>
+      <button cTab itemKey="teams">Teams &amp; repositories</button>
+    </c-tabs-list>
+    <c-tabs-content>
+      <c-tab-panel itemKey="overview">
+        <app-stats-overview-tab *ngIf="filter && tab === 'overview'" [filter]="filter" [theme]="theme"
+                                (drill)="drillDown = $event" (narrow)="narrow($event)"></app-stats-overview-tab>
+      </c-tab-panel>
+      <c-tab-panel itemKey="remediation">
+        <app-stats-remediation-tab *ngIf="filter && tab === 'remediation'" [filter]="filter" [theme]="theme"
+                                   (drill)="drillDown = $event"></app-stats-remediation-tab>
+      </c-tab-panel>
+      <c-tab-panel itemKey="teams">
+        <app-stats-teams-tab *ngIf="filter && tab === 'teams'" [filter]="filter" [theme]="theme"
+                             (drill)="drillDown = $event" (narrow)="narrow($event)"></app-stats-teams-tab>
+      </c-tab-panel>
+    </c-tabs-content>
+  </c-tabs>
+
+  <app-findings-drilldown [drill]="drillDown" (closed)="drillDown = null"></app-findings-drilldown>
+</div>

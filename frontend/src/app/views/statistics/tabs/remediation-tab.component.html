@@ -1,0 +1,185 @@
+<div class="stats-error" *ngIf="error">{{ error }}</div>
+<div class="stats-loading" *ngIf="loading && !data">Loading statistics…</div>
+
+<div class="stats-tab" *ngIf="data as d" [class.refreshing]="loading">
+  <div class="stat-grid">
+    <app-stat-tile label="Fixed in the period" [value]="overall?.fixed ?? 0" [drillable]="(overall?.fixed ?? 0) > 0"
+                   (open)="open('Findings fixed in the period', 'FIXED')"></app-stat-tile>
+    <app-stat-tile label="Mean time to fix" format="days" [value]="overall?.mttrDays ?? null" hint="From first found to fixed"></app-stat-tile>
+    <app-stat-tile label="Median time to fix" format="days" [value]="overall?.medianDays ?? null" hint="Half were fixed faster"></app-stat-tile>
+    <app-stat-tile label="90th percentile" format="days" [value]="overall?.p90Days ?? null" hint="The slowest tenth took longer"></app-stat-tile>
+    <app-stat-tile label="Came back after a fix" [value]="d.remediation.reopened"
+                   [hint]="d.remediation.reopenRatePct !== null ? percent(d.remediation.reopenRatePct) + ' of the fixes' : 'Counted since history is kept'"></app-stat-tile>
+    <app-stat-tile label="Accepted or won't fix" [value]="triageOverall?.suppressed ?? 0"
+                   [hint]="triageOverall?.meanDays !== null && triageOverall?.meanDays !== undefined ? 'Decided after ' + days(triageOverall!.meanDays) + ' days on average' : 'Risk accepted in the period'"
+                   [drillable]="(triageOverall?.suppressed ?? 0) > 0" (open)="open('Findings suppressed in the period', 'SUPPRESSED')"></app-stat-tile>
+  </div>
+
+  <div class="card-grid two">
+    <section class="stats-card">
+      <header class="stats-card-header">
+        <div>
+          <h3>Time to fix by severity</h3>
+          <p class="stats-card-subtitle">Findings fixed in the period</p>
+        </div>
+      </header>
+      <app-segmented-bar class="legend-only" [parts]="fixLegend" [legend]="true" [legendOnly]="true" name="Time to fix"></app-segmented-bar>
+      <div class="table-scroll">
+        <table class="stats-table">
+          <thead>
+          <tr>
+            <th>Severity</th>
+            <th class="num">Fixed</th>
+            <th class="num">Mean</th>
+            <th class="num">Median</th>
+            <th class="num">P90</th>
+            <th class="bar-col">How long it took</th>
+          </tr>
+          </thead>
+          <tbody>
+          <tr *ngFor="let row of bySeverity">
+            <td><span class="severity-tag" [ngClass]="'severity-' + row.severity.toLowerCase()">{{ label(row.severity) }}</span></td>
+            <td class="num"><button type="button" class="count-button" [disabled]="!row.fixed"
+                                    (click)="open(label(row.severity) + ' findings fixed in the period', 'FIXED', $any(row.severity))">{{ count(row.fixed) }}</button></td>
+            <td class="num">{{ days(row.mttrDays) }} d</td>
+            <td class="num">{{ days(row.medianDays) }} d</td>
+            <td class="num">{{ days(row.p90Days) }} d</td>
+            <td class="bar-col"><app-segmented-bar [parts]="fixParts(row)" [name]="'Time to fix ' + label(row.severity)"></app-segmented-bar></td>
+          </tr>
+          <tr *ngIf="!bySeverity.length"><td colspan="6" class="stats-empty">Nothing was fixed in this period.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <app-chart-card title="Mean time to fix by month" type="bar" [data]="monthlyChart" [options]="monthlyOptions" [height]="240"
+                    subtitle="Mean days from first found to fixed, by the month of the fix" categoryLabel="Month"
+                    emptyText="Nothing was fixed in this period."></app-chart-card>
+  </div>
+
+  <div class="card-grid two">
+    <section class="stats-card">
+      <header class="stats-card-header">
+        <div>
+          <h3>Open findings against their SLA</h3>
+          <p class="stats-card-subtitle">Now; at risk means close to the due date</p>
+        </div>
+      </header>
+      <app-segmented-bar class="legend-only" [parts]="slaLegend" [legend]="true" [legendOnly]="true" name="SLA status"></app-segmented-bar>
+      <div class="table-scroll">
+        <table class="stats-table">
+          <thead>
+          <tr>
+            <th>Severity</th>
+            <th class="bar-col">Status</th>
+            <th class="num">Within</th>
+            <th class="num">At risk</th>
+            <th class="num">Past SLA</th>
+            <th class="num">No SLA</th>
+          </tr>
+          </thead>
+          <tbody>
+          <tr *ngFor="let row of openSla">
+            <td><span class="severity-tag" [ngClass]="'severity-' + row.severity.toLowerCase()">{{ label(row.severity) }}</span></td>
+            <td class="bar-col"><app-segmented-bar [parts]="slaParts(row)" [name]="'SLA status ' + label(row.severity)"></app-segmented-bar></td>
+            <td class="num">{{ count(row.withinSla) }}</td>
+            <td class="num"><button type="button" class="count-button" [disabled]="!row.atRisk"
+                                    (click)="open(label(row.severity) + ' findings close to their SLA', 'AT_RISK', row.severity)">{{ count(row.atRisk) }}</button></td>
+            <td class="num"><button type="button" class="count-button" [disabled]="!row.breached"
+                                    (click)="open(label(row.severity) + ' findings past their SLA', 'BREACHED', row.severity)">{{ count(row.breached) }}</button></td>
+            <td class="num muted">{{ count(row.noSla) }}</td>
+          </tr>
+          <tr *ngIf="!openSla.length"><td colspan="6" class="stats-empty">No open findings.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="stats-card">
+      <header class="stats-card-header">
+        <div>
+          <h3>Fixed within SLA, by team</h3>
+          <p class="stats-card-subtitle">Share of the findings fixed in the period that were fixed in time</p>
+        </div>
+      </header>
+      <div class="table-scroll">
+        <table class="stats-table">
+          <thead>
+          <tr>
+            <th>Team</th>
+            <th class="num">All</th>
+            <th class="num" *ngFor="let severity of severityColumns">{{ label(severity) }}</th>
+          </tr>
+          </thead>
+          <tbody>
+          <tr *ngFor="let team of teamCompliance">
+            <td class="strong">{{ team.teamName }}</td>
+            <td class="num strong" [title]="team.fixedWithinSla + ' of ' + team.fixed">{{ percent(share(team.fixedWithinSla, team.fixed)) }}</td>
+            <td class="num" *ngFor="let severity of severityColumns">
+              <span *ngIf="team.bySeverity[severity] as row; else none" [title]="row.fixedWithinSla + ' of ' + row.fixed">
+                {{ percent(row.compliancePct) }} <span class="muted small">of {{ row.fixed }}</span>
+              </span>
+              <ng-template #none><span class="muted">–</span></ng-template>
+            </td>
+          </tr>
+          <tr *ngIf="!teamCompliance.length"><td [attr.colspan]="severityColumns.length + 2" class="stats-empty">Nothing with an SLA was fixed in this period.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="card-grid two">
+    <app-chart-card title="Age of open findings" type="bar" [data]="agingChart" [options]="agingOptions" [height]="220"
+                    [subtitle]="'Days since first found' + (d.aging.medianAgeDays !== null ? ' · median ' + days(d.aging.medianAgeDays) + ' days' : '')"
+                    categoryLabel="Severity" emptyText="No open findings."></app-chart-card>
+
+    <section class="stats-card">
+      <header class="stats-card-header">
+        <div>
+          <h3>Due within 7 days</h3>
+          <p class="stats-card-subtitle">Open findings whose SLA ends soonest</p>
+        </div>
+        <button type="button" class="view-toggle" (click)="open('Open findings close to their SLA', 'AT_RISK')">All at risk</button>
+      </header>
+      <ng-container *ngTemplateOutlet="findingList; context: { rows: d.sla.dueSoon, empty: 'Nothing is due in the next 7 days.', due: true }"></ng-container>
+    </section>
+  </div>
+
+  <section class="stats-card">
+    <header class="stats-card-header">
+      <div>
+        <h3>Oldest open findings</h3>
+        <p class="stats-card-subtitle">The longest open first</p>
+      </div>
+      <button type="button" class="view-toggle" (click)="open('Open findings', 'OPEN')">All open</button>
+    </header>
+    <ng-container *ngTemplateOutlet="findingList; context: { rows: d.aging.oldest, empty: 'No open findings.', due: false }"></ng-container>
+  </section>
+</div>
+
+<ng-template #findingList let-rows="rows" let-empty="empty" let-due="due">
+  <div class="table-scroll">
+    <table class="stats-table">
+      <thead>
+      <tr>
+        <th>Severity</th>
+        <th>Vulnerability</th>
+        <th>Repository</th>
+        <th class="num">Age</th>
+        <th>{{ due ? 'SLA due' : 'First found' }}</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr *ngFor="let row of rows; trackBy: trackFinding">
+        <td><span class="severity-tag" [ngClass]="'severity-' + row.severity.toLowerCase()">{{ label(row.severity) }}</span></td>
+        <td class="wrap"><span class="strong">{{ row.vulnerability }}</span><br><span class="muted small">{{ row.location }}</span></td>
+        <td><a [routerLink]="['/show-repo', row.repositoryId]">{{ row.repositoryName }}</a></td>
+        <td class="num">{{ row.ageDays }} d</td>
+        <td>{{ date(due ? row.slaDue : row.firstSeen) }}</td>
+      </tr>
+      <tr *ngIf="!rows.length"><td colspan="5" class="stats-empty">{{ empty }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+</ng-template>
