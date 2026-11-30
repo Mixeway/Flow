@@ -1,5 +1,6 @@
 package io.mixeway.mixewayflowapi.domain.findingsnapshot;
 
+import io.mixeway.mixewayflowapi.domain.finding.FindingSql;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -20,23 +21,16 @@ import java.time.LocalDateTime;
 @Log4j2
 public class TakeFindingSnapshotService {
 
-    /** Findings of a vulnerability with an EPSS percentile at least this high count as exploitable. */
-    static final double EXPLOITABLE_EPSS_PERCENTILE = 0.9;
-
     private static final String DELETE_DAY = "DELETE FROM finding_daily_snapshot WHERE snapshot_date = :day";
 
-    // Scanners report the EPSS percentile either as a fraction or in percent; both are read as a fraction.
-    // The SLA of a severity is the team's own when it has one, the global one otherwise.
     private static final String INSERT_DAY = """
         INSERT INTO finding_daily_snapshot (snapshot_date, coderepo_id, cloud_subscription_id, source, severity,
                                             open_count, exploitable_open, breached_open,
                                             age_0_7, age_8_30, age_31_90, age_91_180, age_over_180)
         SELECT :day, f.coderepo_id, f.cloud_subscription_id, f.source, f.severity,
                COUNT(*),
-               COUNT(*) FILTER (WHERE COALESCE(v.exploit_exists, FALSE)
-                                   OR CASE WHEN v.epss_percentile > 1 THEN v.epss_percentile / 100
-                                           ELSE v.epss_percentile END >= :exploitablePercentile),
-               COUNT(*) FILTER (WHERE f.inserted_date + sla.days * INTERVAL '1 day' < :asOf),
+               COUNT(*) FILTER (WHERE %s),
+               COUNT(*) FILTER (WHERE %s < :asOf),
                COUNT(*) FILTER (WHERE age.days <= 7),
                COUNT(*) FILTER (WHERE age.days BETWEEN 8 AND 30),
                COUNT(*) FILTER (WHERE age.days BETWEEN 31 AND 90),
@@ -47,17 +41,13 @@ public class TakeFindingSnapshotService {
           LEFT JOIN coderepo cr ON cr.id = f.coderepo_id
           LEFT JOIN cloud_subscription cs ON cs.id = f.cloud_subscription_id
           CROSS JOIN LATERAL (SELECT CAST(:asOf AS DATE) - CAST(f.inserted_date AS DATE) AS days) age
-          LEFT JOIN LATERAL (SELECT p.days
-                               FROM sla_policy p
-                              WHERE p.severity = f.severity
-                                AND (p.team_id IS NULL OR p.team_id = COALESCE(cr.team_id, cs.team_id))
-                              ORDER BY p.team_id NULLS LAST
-                              LIMIT 1) sla ON TRUE
-         WHERE f.status IN ('NEW', 'EXISTING')
+          %s
+         WHERE %s
            AND ((f.coderepo_id IS NOT NULL AND f.coderepo_branch_id = cr.default_branch_id)
                 OR (f.coderepo_id IS NULL AND f.cloud_subscription_id IS NOT NULL))
          GROUP BY f.coderepo_id, f.cloud_subscription_id, f.source, f.severity
-        """;
+        """.formatted(FindingSql.EXPLOITABLE, FindingSql.SLA_DUE,
+            FindingSql.slaJoin("COALESCE(cr.team_id, cs.team_id)"), FindingSql.OPEN);
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
@@ -71,8 +61,7 @@ public class TakeFindingSnapshotService {
     public int takeSnapshot(LocalDate day, LocalDateTime asOf) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("day", day)
-                .addValue("asOf", asOf)
-                .addValue("exploitablePercentile", EXPLOITABLE_EPSS_PERCENTILE);
+                .addValue("asOf", asOf);
         jdbcTemplate.update(DELETE_DAY, params);
         int rows = jdbcTemplate.update(INSERT_DAY, params);
         log.info("[FindingSnapshot] Saved {} snapshot row(s) for {}", rows, day);

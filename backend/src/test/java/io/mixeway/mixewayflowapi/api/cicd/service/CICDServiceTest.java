@@ -53,6 +53,9 @@ class CICDServiceTest {
         codeRepo.updateScaScanStatus(CodeRepo.ScanStatus.NOT_PERFORMED);
         codeRepo.updateSastScanStatus(CodeRepo.ScanStatus.NOT_PERFORMED);
         codeRepo.updateIacScanStatus(CodeRepo.ScanStatus.NOT_PERFORMED);
+        // A scan started with the application marks every scanner as running, these two included.
+        codeRepo.updateGitLabScanStatus(CodeRepo.ScanStatus.NOT_PERFORMED);
+        codeRepo.updateDASTScanStatus(CodeRepo.ScanStatus.NOT_PERFORMED);
         codeRepoRepository.save(codeRepo);
 
         codeRepoDto = new CodeRepoDto();

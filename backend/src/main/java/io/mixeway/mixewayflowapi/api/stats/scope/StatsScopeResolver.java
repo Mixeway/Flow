@@ -3,6 +3,7 @@ package io.mixeway.mixewayflowapi.api.stats.scope;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.db.entity.Team;
 import io.mixeway.mixewayflowapi.db.repository.CodeRepoRepository;
+import io.mixeway.mixewayflowapi.domain.user.FindUserService;
 import io.mixeway.mixewayflowapi.utils.PermissionFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -19,11 +20,13 @@ import java.util.List;
 public class StatsScopeResolver {
 
     private final PermissionFactory permissionFactory;
+    private final FindUserService findUserService;
     private final CodeRepoRepository codeRepoRepository;
 
     public StatsAccessScope resolve(Principal principal) {
+        boolean admin = "ADMIN".equals(findUserService.findUser(principal.getName()).getHighestRole());
         List<Team> teams = permissionFactory.findTeams(principal);
         List<CodeRepo> repos = teams.isEmpty() ? List.of() : codeRepoRepository.findByTeamIn(teams);
-        return new StatsAccessScope(teams, repos);
+        return new StatsAccessScope(admin, teams, repos);
     }
 }

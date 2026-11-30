@@ -14,12 +14,23 @@ import java.util.stream.Collectors;
  */
 public final class StatsAccessScope {
 
+    private final boolean wholePlatform;
     private final List<Team> teams;
     private final List<CodeRepo> repos;
 
-    StatsAccessScope(List<Team> teams, List<CodeRepo> repos) {
+    StatsAccessScope(boolean wholePlatform, List<Team> teams, List<CodeRepo> repos) {
+        this.wholePlatform = wholePlatform;
         this.teams = List.copyOf(teams);
         this.repos = List.copyOf(repos);
+    }
+
+    StatsAccessScope(List<Team> teams, List<CodeRepo> repos) {
+        this(false, teams, repos);
+    }
+
+    /** True for ADMIN: the scope holds every team and repository, so queries need not list them. */
+    public boolean wholePlatform() {
+        return wholePlatform;
     }
 
     public List<Team> teams() {
@@ -46,6 +57,7 @@ public final class StatsAccessScope {
                 .filter(team -> team.getId() == teamId)
                 .findFirst()
                 .map(team -> new StatsAccessScope(
+                        false,
                         List.of(team),
                         repos.stream().filter(repo -> repo.getTeam().getId() == teamId).toList()));
     }

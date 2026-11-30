@@ -1,0 +1,48 @@
+package io.mixeway.mixewayflowapi.domain.finding;
+
+/**
+ * SQL fragments that decide what a finding is, shared by the daily snapshot and the statistics so that both
+ * count the same findings as exploitable, open or past the SLA.
+ */
+public final class FindingSql {
+
+    /** Findings of a vulnerability with an EPSS percentile at least this high count as exploitable. */
+    public static final double EXPLOITABLE_EPSS_PERCENTILE = 0.9;
+
+    /** {@code f} is open: reported by the last scan and neither fixed nor suppressed. */
+    public static final String OPEN = "f.status IN ('NEW', 'EXISTING')";
+
+    /**
+     * The vulnerability {@code v} has a known exploit or a high EPSS percentile. Scanners report the
+     * percentile either as a fraction or in percent; both are read as a fraction.
+     */
+    public static final String EXPLOITABLE = "(COALESCE(v.exploit_exists, FALSE) OR "
+            + "CASE WHEN v.epss_percentile > 1 THEN v.epss_percentile / 100 ELSE v.epss_percentile END >= "
+            + EXPLOITABLE_EPSS_PERCENTILE + ")";
+
+    /** When the finding {@code f} is due under its SLA; NULL when its severity has none. */
+    public static final String SLA_DUE = "(f.inserted_date + sla.days * INTERVAL '1 day')";
+
+    /** From when the finding {@code f} is at risk of missing its SLA; NULL when its severity has none. */
+    public static final String SLA_AT_RISK_FROM = "(f.inserted_date + (sla.days - sla.at_risk_days) * INTERVAL '1 day')";
+
+    private FindingSql() {
+    }
+
+    /**
+     * Joins as {@code sla} the SLA of the finding {@code f}: the team's own for the severity when it has one,
+     * the global one otherwise.
+     *
+     * @param teamId SQL expression of the id of the team the finding belongs to
+     */
+    public static String slaJoin(String teamId) {
+        return """
+            LEFT JOIN LATERAL (SELECT p.days, p.at_risk_days
+                                 FROM sla_policy p
+                                WHERE p.severity = f.severity
+                                  AND (p.team_id IS NULL OR p.team_id = %s)
+                                ORDER BY p.team_id NULLS LAST
+                                LIMIT 1) sla ON TRUE
+            """.formatted(teamId);
+    }
+}
