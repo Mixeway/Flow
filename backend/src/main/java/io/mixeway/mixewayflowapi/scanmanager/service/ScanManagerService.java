@@ -1030,10 +1030,9 @@ public class ScanManagerService {
         CompletableFuture<Void> done = new CompletableFuture<>();
         Long repoId = codeRepo.getId();
         pipelineSbomScans.merge(repoId, 1, Integer::sum);
-        done.whenComplete((result, error) ->
-                pipelineSbomScans.computeIfPresent(repoId, (id, count) -> count > 1 ? count - 1 : null));
 
         repoScanQueue.submit(codeRepo.getId(), executorService, () -> {
+            Exception failure;
             try {
                 // Read only now: the scan this SBOM belongs to has finished by the time it is our turn.
                 AwaitedSbom awaited = awaitedSboms.asMap().remove(codeRepoBranch.getId());
@@ -1041,17 +1040,21 @@ public class ScanManagerService {
                         : awaited != null && awaited.commit() != null ? awaited.commit() : "";
                 Long pullRequestId = iid != null ? iid : awaited != null ? awaited.pullRequestId() : null;
 
-                Exception failure = scanSbom(codeRepo, codeRepoBranch, workDirPath, commit);
+                failure = scanSbom(codeRepo, codeRepoBranch, workDirPath, commit);
                 reportPipelineSbomScan(codeRepo, codeRepoBranch, commit, pullRequestId, failure == null);
-
-                if (failure == null) {
-                    done.complete(null);
-                } else {
-                    done.completeExceptionally(failure);
-                }
             } catch (RuntimeException e) {
-                done.completeExceptionally(e);
-                throw e;
+                // Logged here: a pipeline that does not wait for the result never reads the future.
+                log.error("[ScanManagerService] Pipeline SBOM scan for repo {} / {} failed unexpectedly",
+                        codeRepo.getName(), codeRepoBranch.getName(), e);
+                failure = e;
+            } finally {
+                // Before the future completes: whoever waits on it must not find the scan still pending.
+                pipelineSbomScans.computeIfPresent(repoId, (id, count) -> count > 1 ? count - 1 : null);
+            }
+            if (failure == null) {
+                done.complete(null);
+            } else {
+                done.completeExceptionally(failure);
             }
         });
         return done;
