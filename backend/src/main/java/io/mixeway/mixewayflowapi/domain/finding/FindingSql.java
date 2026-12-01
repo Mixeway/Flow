@@ -6,6 +6,19 @@ package io.mixeway.mixewayflowapi.domain.finding;
  */
 public final class FindingSql {
 
+    /** How a secret whose rule has no description is named: this prefix and the rule. */
+    public static final String SECRET_RULE_PREFIX = "Secret matched by rule ";
+
+    /** Rule ids are cut to this length, so the name fits the vulnerability's name column. */
+    public static final int SECRET_RULE_MAX_LENGTH = 150;
+
+    /**
+     * The rule of the secret {@code f}, from the Gitleaks fingerprint its explanation ends with
+     * ({@code [commit:]file:rule:line}); NULL when it is not there.
+     */
+    public static final String SECRET_RULE = "left(substring(f.explanation from ':([^:[:space:]]+):[0-9]+[[:space:]]*$'), "
+            + SECRET_RULE_MAX_LENGTH + ")";
+
     /** Findings of a vulnerability with an EPSS percentile at least this high count as exploitable. */
     public static final double EXPLOITABLE_EPSS_PERCENTILE = 0.9;
 

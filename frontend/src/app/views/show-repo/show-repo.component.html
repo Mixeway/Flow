@@ -521,7 +521,7 @@
 <app-vulnerability-details
         [detailsModal]="detailsModal"
         [selectedRowId]="selectedRowId"
-        [singleVuln]="singleVuln"
+        [details]="findingDetails"
         [suppressReason]="suppressReason"
         [suppressReasons]="suppressReasons"
         [repoData]="repoData"
@@ -530,7 +530,6 @@
         [newComment]="newComment"
         (handleDetailsModalEvent)="handleDetailsModal($event)"
         (closeModalEvent)="closeModal()"
-        (suppressFindingEvent)="suppressFinding()"
         (reactivateFindingEvent)="reactivateFinding()"
         (addCommentEvent)="addComment()"
         (newCommentChange)="newComment = $event"
@@ -543,6 +542,7 @@
         (selectInstanceEvent)="onSelectGroupInstance($event)"
         (createTicketForGroupEvent)="createJiraTicketForGroup($event)"
         (suppressed)="onFindingSuppressed()"
+        (openBranchFinding)="onOpenBranchFinding($event)"
 ></app-vulnerability-details>
 
 <c-toaster [placement]="position" class="p-3" position="fixed">

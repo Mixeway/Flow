@@ -117,4 +117,81 @@ class RepositoryFindingsTest {
 
         assertEquals(onBranch, (long) controller.findings(manager, TEAM_B_REPO, branch).size());
     }
+
+    @Test
+    void detailsOfAFindingOutsideTheRepositoryAreNotFound() {
+        long otherRepoFinding = jdbcTemplate.queryForObject(
+                "SELECT id FROM finding WHERE coderepo_id <> ? ORDER BY id LIMIT 1", Long.class, TEAM_B_REPO);
+        long ownFinding = controller.findings(manager, TEAM_B_REPO, null).get(0).id();
+
+        ResponseStatusException elsewhere = assertThrows(ResponseStatusException.class,
+                () -> controller.finding(manager, TEAM_B_REPO, otherRepoFinding));
+        assertEquals(HttpStatus.NOT_FOUND, elsewhere.getStatusCode());
+        ResponseStatusException hidden = assertThrows(ResponseStatusException.class,
+                () -> controller.finding(user, TEAM_B_REPO, ownFinding));
+        assertEquals(HttpStatus.NOT_FOUND, hidden.getStatusCode());
+    }
+
+    @Test
+    void detailsSayWhyItMattersWhereItIsAndWhatHappened() {
+        RepositoryFinding row = controller.findings(manager, TEAM_B_REPO, null).get(0);
+        long vulnerabilityId = jdbcTemplate.queryForObject("SELECT vulnerability_id FROM finding WHERE id = ?", Long.class, row.id());
+        jdbcTemplate.update("DELETE FROM vulnerability_cwe WHERE vulnerability_id = ?", vulnerabilityId);
+        jdbcTemplate.update("INSERT INTO vulnerability_cwe (vulnerability_id, cwe_id) VALUES (?, 89)", vulnerabilityId);
+        jdbcTemplate.update("""
+                INSERT INTO finding_event (finding_id, coderepo_id, coderepo_branch_id, source, severity, from_status, to_status, occurred_at)
+                SELECT id, coderepo_id, coderepo_branch_id, source, severity, 'NEW', 'EXISTING', now() - INTERVAL '2 days' FROM finding WHERE id = ?
+                """, row.id());
+        jdbcTemplate.update("""
+                INSERT INTO comment (message, finding_id, user_id, created_date, updated_date)
+                SELECT 'Looking into it', ?, id, now(), now() FROM users WHERE username = 'manager'
+                """, row.id());
+        jdbcTemplate.update("INSERT INTO coderepo_branch (name, coderepo_id, exists_on_remote) VALUES ('feature/x', ?, true)", TEAM_B_REPO);
+        jdbcTemplate.update("""
+                INSERT INTO finding (vulnerability_id, coderepo_branch_id, coderepo_id, explanation, location, severity, status, source,
+                                     inserted_date, updated_date, ai_verification_grade, reopen_count)
+                SELECT vulnerability_id, (SELECT id FROM coderepo_branch WHERE name = 'feature/x' AND coderepo_id = ?), coderepo_id,
+                       explanation, location, severity, 'NEW', source, now(), now(), 'NOT_VERIFIED', 0
+                  FROM finding WHERE id = ?
+                """, TEAM_B_REPO, row.id());
+
+        RepositoryFindingsService.FindingDetails details = controller.finding(manager, TEAM_B_REPO, row.id());
+
+        assertEquals(row.id(), details.finding().id());
+        assertEquals(row.priority(), details.finding().priority());
+        assertTrue(details.owasp().contains("A03"), "CWE-89 is injection");
+        Integer policyDays = jdbcTemplate.queryForList("SELECT days FROM sla_policy WHERE team_id IS NULL AND severity = ? AND criticality IS NULL",
+                Integer.class, row.severity()).stream().findFirst().orElse(null);
+        assertEquals(policyDays, details.slaDays());
+        assertEquals(List.of("NEW", "EXISTING"), List.of(details.history().get(0).fromStatus(), details.history().get(0).toStatus()));
+        assertEquals("manager", details.comments().get(0).author());
+        assertEquals("Looking into it", details.comments().get(0).message());
+        assertEquals(2, details.branches().size());
+        assertTrue(details.branches().get(0).isDefault());
+        assertEquals(row.id(), details.branches().get(0).findingId());
+        assertEquals("feature/x", details.branches().get(1).name());
+    }
+
+    @Test
+    void findingsOfANamelessVulnerabilityAreNamedAfterTheirRule() {
+        jdbcTemplate.update("INSERT INTO vulnerability (name, inserted_date) VALUES ('', now()) ON CONFLICT (name) DO NOTHING");
+        long blank = jdbcTemplate.queryForObject("SELECT id FROM vulnerability WHERE name = ''", Long.class);
+        String insert = """
+                INSERT INTO finding (vulnerability_id, coderepo_branch_id, coderepo_id, explanation, location, severity, status, source,
+                                     inserted_date, updated_date, ai_verification_grade, reopen_count)
+                SELECT ?, default_branch_id, id, ?, ?, 'CRITICAL', 'NEW', ?, now(), now(), 'NOT_VERIFIED', 0 FROM coderepo WHERE id = ?
+                """;
+        jdbcTemplate.update(insert, blank, "Found Secret in file docs/a.md. Full fingerprint: 9c7e27:docs/a.md:curl-auth-header:110",
+                "docs/a.md:110", "SECRETS", TEAM_B_REPO);
+        jdbcTemplate.update(insert, blank, "Found Secret in file docs/b.md. Full fingerprint: 9c7e27:docs/b.md:private-key:4",
+                "docs/b.md:4", "SECRETS", TEAM_B_REPO);
+        jdbcTemplate.update(insert, blank, null, "Settings/Merge checks", "GITLAB_SCANNER", TEAM_B_REPO);
+
+        Set<String> names = controller.findings(manager, TEAM_B_REPO, null).stream()
+                .filter(f -> Set.of("docs/a.md:110", "docs/b.md:4", "Settings/Merge checks").contains(f.location()))
+                .map(RepositoryFinding::name).collect(java.util.stream.Collectors.toSet());
+
+        assertEquals(Set.of("Secret matched by rule curl-auth-header", "Secret matched by rule private-key",
+                "Unnamed gitlab scanner finding"), names);
+    }
 }

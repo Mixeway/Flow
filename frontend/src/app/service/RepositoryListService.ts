@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { RepositoryPage, RepositoryQuery } from '../model/repository-list.models';
-import { RepositoryFinding } from '../model/repository-findings.models';
+import { FindingDetails, RepositoryFinding } from '../model/repository-findings.models';
 
 /** Client of GET /api/v2/repositories: the repositories the user may see, with their risk at a glance. */
 @Injectable({
@@ -45,5 +45,10 @@ export class RepositoryListService {
       params = params.set('branchId', String(branchId));
     }
     return this.http.get<RepositoryFinding[]>(`${this.baseUrl}/${repoId}/findings`, { params, withCredentials: true });
+  }
+
+  /** One finding of the repository with what the details panel shows. */
+  finding(repoId: number, findingId: number): Observable<FindingDetails> {
+    return this.http.get<FindingDetails>(`${this.baseUrl}/${repoId}/findings/${findingId}`, { withCredentials: true });
   }
 }

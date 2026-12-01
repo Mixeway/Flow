@@ -20,6 +20,7 @@ import * as XLSX from 'xlsx';
 import { FindingGroup, RepositoryFinding } from '../../../model/repository-findings.models';
 import { RepositoryListService } from '../../../service/RepositoryListService';
 import { formatCount, formatDate } from '../../statistics/stats-format';
+import { providerFileLink } from '../finding-links';
 
 type StatusFilter = 'OPEN' | 'ALL' | 'NEW' | 'EXISTING' | 'SUPRESSED' | 'REMOVED';
 type Quick = 'exploitable' | 'breached' | 'ai' | 'recent';
@@ -430,30 +431,7 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
 
   /** A link to the line in the provider, for one finding of a file. */
   fileLink(row: FindingGroup): string | null {
-    if (row.count !== 1) {
-      return null;
-    }
-    const finding = row.representative;
-    if (finding.source === 'DAST') {
-      return finding.location?.startsWith('http') ? finding.location : null;
-    }
-    if (!['SAST', 'IAC', 'SECRETS'].includes(finding.source) || !this.repoData?.repourl) {
-      return null;
-    }
-    const match = (finding.location || '').match(/^(.*):(\d+)$/);
-    if (!match) {
-      return null;
-    }
-    const base = String(this.repoData.repourl).replace(/\.git$/, '').replace(/\/$/, '');
-    const branch = encodeURIComponent(this.branchName || this.repoData?.defaultBranch?.name || 'HEAD');
-    const type = String(this.repoData?.type || '').toUpperCase();
-    if (type === 'GITHUB' || type === 'GITEA') {
-      return `${base}/${type === 'GITEA' ? 'src/branch' : 'blob'}/${branch}/${match[1]}#L${match[2]}`;
-    }
-    if (type === 'GITLAB') {
-      return `${base}/-/blob/${branch}/${match[1]}#L${match[2]}`;
-    }
-    return null;
+    return row.count === 1 ? providerFileLink(this.repoData, this.branchName, row.representative) : null;
   }
 
   trackRow(_: number, row: FindingGroup): string {

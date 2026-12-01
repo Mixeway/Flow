@@ -70,14 +70,14 @@ import { ChartjsComponent } from '@coreui/angular-chartjs';
 import { ChartData } from 'chart.js/dist/types';
 import { RepositoryListService } from '../../service/RepositoryListService';
 import { RepositoryRow } from '../../model/repository-list.models';
-import { FindingGroup } from '../../model/repository-findings.models';
+import { FindingDetails, FindingGroup } from '../../model/repository-findings.models';
+import { Subscription } from 'rxjs';
 import { ChartOptions } from 'chart.js';
 import { DatatableComponent, NgxDatatableModule } from '@swimlane/ngx-datatable';
 import {DatePipe, JsonPipe, NgForOf, NgIf} from '@angular/common';
 import { RepoService, SastLlmProgressView } from '../../service/RepoService';
 import { AuthService } from '../../service/AuthService';
 import { ActivatedRoute, Router } from '@angular/router';
-import { SingleFindingDTO } from '../../model/FindingDTO';
 import { FormsModule } from '@angular/forms';
 import { TeamService } from "../../service/TeamService";
 import { JiraService } from "../../service/JiraService";
@@ -221,7 +221,9 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         cilMagnifyingGlass,
     };
     topLanguages: { name: string; value: number; color: string }[] = [];
-    singleVuln: SingleFindingDTO | undefined;
+    /** The finding open in the details panel. */
+    findingDetails: FindingDetails | null = null;
+    private findingLoad?: Subscription;
     suppressReason: string = '';
     suppressReasons: string[] = ['WONT_FIX', 'FALSE_POSITIVE', 'ACCEPTED'];
     grouppedDataTypes: any;
@@ -415,10 +417,12 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         this.route.paramMap.subscribe((params) => {
             this.repoId = params.get('id') || '';
         });
-        // The branch lives in the address, so a link opens the same branch and going back returns to the last one.
+        // The branch and the open finding live in the address, so a link opens the same view and Back closes the panel.
         this.route.queryParamMap.subscribe((params) => {
             this.branchParam = params.get('branch');
             this.applyBranchParam();
+            const finding = params.get('finding');
+            this.applyFindingParam(finding && /^\d+$/.test(finding) ? +finding : null);
         });
         this.authService.hc().subscribe({
             next: () => {
@@ -592,36 +596,92 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         if (!group) {
             return;
         }
+        const wasOpen = this.detailsModal;
         this.selectedGroupIndex = index;
         this.selectedGroup = group;
-        this.selectedRowId = group.representative.id;
-        this.detailsModal = true;
-        this.singleVuln = undefined;
-        this.loadFinding(group.representative.id);
+        this.showFinding(group.representative.id, !wasOpen);
     }
 
     /** Shows a specific instance of the open group without leaving the panel. */
     onSelectGroupInstance(instanceId: number) {
-        this.selectedRowId = instanceId;
-        this.singleVuln = undefined;
-        this.loadFinding(instanceId);
+        this.showFinding(instanceId, false);
+    }
+
+    /** The same finding on another branch: list that branch and show it there. */
+    onOpenBranchFinding(event: { findingId: number; branchName: string; isDefault: boolean }) {
+        this.selectedGroup = null;
+        this.selectedGroupIndex = -1;
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { branch: event.isDefault ? null : event.branchName, finding: event.findingId },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+        });
+    }
+
+    /**
+     * Opens a finding by naming it in the address. Opening the panel adds a history entry, so Back closes it;
+     * moving within the open panel replaces the entry.
+     */
+    private showFinding(findingId: number, addHistory: boolean) {
+        this.selectedRowId = findingId;
+        this.detailsModal = true;
+        this.loadFinding(findingId);
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { finding: findingId },
+            queryParamsHandling: 'merge',
+            replaceUrl: !addHistory,
+        });
+    }
+
+    /** Follows the address: a link or Back naming a finding opens it, one naming none closes the panel. */
+    private applyFindingParam(findingId: number | null) {
+        if (findingId === null) {
+            this.detailsModal = false;
+            return;
+        }
+        if (findingId === this.selectedRowId && this.detailsModal) {
+            return;
+        }
+        const index = this.findingGroups.findIndex((group) => group.ids.includes(findingId));
+        this.selectedGroupIndex = index;
+        this.selectedGroup = index >= 0 ? this.findingGroups[index] : null;
+        this.selectedRowId = findingId;
+        this.detailsModal = true;
+        this.loadFinding(findingId);
     }
 
     private loadFinding(findingId: number) {
-        this.repoService.getFinding(+this.repoId, findingId).subscribe({
-            next: (response) => {
-                this.singleVuln = response;
-                this.cdr.markForCheck();
+        this.findingLoad?.unsubscribe();
+        this.findingLoad = this.repositoryListService.finding(+this.repoId, findingId).subscribe({
+            next: (details) => this.findingDetails = details,
+            error: () => {
+                this.toastStatus = 'danger';
+                this.toastMessage = 'This finding could not be loaded. It may belong to another repository.';
+                this.visible = true;
+                this.closeModal();
             },
         });
     }
 
+    /** The panel closed itself (Esc, backdrop). It also reports closed when it starts, which is no reason to act. */
     handleDetailsModal(visible: boolean) {
-        this.detailsModal = visible;
+        if (!visible && this.detailsModal) {
+            this.closeModal();
+        }
     }
 
     closeModal() {
         this.detailsModal = false;
+        if (this.route.snapshot.queryParamMap.has('finding')) {
+            this.router.navigate([], {
+                relativeTo: this.route,
+                queryParams: { finding: null },
+                queryParamsHandling: 'merge',
+                replaceUrl: true,
+            });
+        }
     }
 
     getTopLanguages(languages: { [name: string]: number }): {
@@ -635,23 +695,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
             .map(([name, value], index) => ({ name, value, color: colors[index] }))
             .sort((a, b) => b.value - a.value) // Sort by value descending
             .slice(0, 4); // Take the top 4 entries
-    }
-
-    suppressFinding() {
-        this.closeModal();
-
-        if (this.selectedRowId && this.suppressReason) {
-            this.repoService
-                .supressFinding(+this.repoId, this.selectedRowId, this.suppressReason)
-                .subscribe({
-                    next: () => {
-                        this.toastStatus = 'success';
-                        this.toastMessage = 'Successfully Suppressed finding';
-                        this.toggleToast();
-                        this.refreshFindings();
-                    },
-                });
-        }
     }
 
     position = 'top-end';
@@ -708,8 +751,13 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
             ? this.getVisibleRepoBranches().find((b: any) => b.name === this.branchParam)
             : null;
         const isDefault = !named || String(named.id) === String(this.repoData?.defaultBranch?.id);
+        const branchId = isDefault ? null : +named.id;
+        if (branchId !== this.selectedBranchId) {
+            // The rows the panel walks belong to the branch listed before.
+            this.findingGroups = [];
+        }
         this.selectedBranch = isDefault ? null : named.name;
-        this.selectedBranchId = isDefault ? null : +named.id;
+        this.selectedBranchId = branchId;
     }
 
     private getVisibleRepoBranches(): any[] {
@@ -1033,17 +1081,8 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
             .subscribe({
                 next: () => {
                     // Refresh the finding details to get updated comments
-                    if (findingId !== null) { // Additional check to satisfy TypeScript
-                        this.repoService.getFinding(+this.repoId, findingId).subscribe({
-                            next: (response) => {
-                                this.singleVuln = response;
-                                this.newComment = '';
-                                this.toastStatus = 'success';
-                                this.toastMessage = 'Comment added successfully';
-                                this.toggleToast();
-                            }
-                        });
-                    }
+                    this.newComment = '';
+                    this.loadFinding(findingId);
                 },
                 error: (error) => {
                     this.toastStatus = 'danger';

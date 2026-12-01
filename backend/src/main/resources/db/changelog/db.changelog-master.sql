@@ -1227,3 +1227,23 @@ DROP INDEX IF EXISTS ux_sla_policy_team_severity;
 CREATE UNIQUE INDEX ux_sla_policy_scope_severity ON sla_policy (COALESCE(team_id, 0), COALESCE(criticality, ''), severity);
 -- Looking up whether a finding of a feature branch reached the default branch.
 CREATE INDEX IF NOT EXISTS idx_finding_coderepo_vulnerability ON finding (coderepo_id, vulnerability_id);
+
+--changeset siewer:name-secrets-after-their-rule
+-- Gitleaks gives no description for custom rules, and a secret's vulnerability was named by its description, so such
+-- secrets shared one blank-named vulnerability. Scans now name them "Secret matched by rule <rule>"; the existing ones
+-- move to the same vulnerabilities here, keeping their status, suppression, comments and tickets, so the next scan
+-- recognises them instead of reporting them fixed and found again. The rule is read from the Gitleaks fingerprint the
+-- explanation ends with ([commit:]file:rule:line), as FindingSql.SECRET_RULE does.
+INSERT INTO vulnerability (name, inserted_date)
+SELECT DISTINCT 'Secret matched by rule ' || left(substring(f.explanation from ':([^:[:space:]]+):[0-9]+[[:space:]]*$'), 150), now()
+  FROM finding f
+  JOIN vulnerability v ON v.id = f.vulnerability_id
+ WHERE f.source = 'SECRETS' AND btrim(v.name) = ''
+   AND substring(f.explanation from ':([^:[:space:]]+):[0-9]+[[:space:]]*$') IS NOT NULL
+ON CONFLICT (name) DO NOTHING;
+UPDATE finding f
+   SET vulnerability_id = named.id
+  FROM vulnerability v, vulnerability named
+ WHERE v.id = f.vulnerability_id
+   AND f.source = 'SECRETS' AND btrim(v.name) = ''
+   AND named.name = 'Secret matched by rule ' || left(substring(f.explanation from ':([^:[:space:]]+):[0-9]+[[:space:]]*$'), 150);

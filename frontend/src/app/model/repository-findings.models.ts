@@ -62,3 +62,26 @@ export interface FindingGroup {
   cwes: number[];
   jiraKeys: string[];
 }
+
+/** GET /api/v2/repositories/{id}/findings/{findingId}: what the details panel shows. */
+export interface FindingDetails {
+  finding: RepositoryFinding;
+  description: string | null;
+  recommendation: string | null;
+  references: string | null;
+  explanation: string | null;
+  aiReasoning: string | null;
+  aiRecommendation: string | null;
+  component: { group: string | null; name: string; version: string } | null;
+  cvssVector: string | null;
+  /** OWASP Top 10 2021 codes, A01…A10. */
+  owasp: string[];
+  /** Days the SLA gives to fix a finding of this severity; null when none. */
+  slaDays: number | null;
+  criticality: 'HIGH' | 'NORMAL' | 'LOW';
+  /** Every branch with the same finding, the default one first. */
+  branches: { branchId: number; name: string; isDefault: boolean; status: FindingStatus; findingId: number }[];
+  /** Status changes, oldest first. */
+  history: { at: string; fromStatus: string; toStatus: string; suppressedReason: string | null }[];
+  comments: { at: string; author: string; message: string }[];
+}

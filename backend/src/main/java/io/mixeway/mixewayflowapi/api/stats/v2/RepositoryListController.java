@@ -56,4 +56,13 @@ public class RepositoryListController {
         StatsQuery query = StatsQuery.of(statsScopeResolver.resolve(principal), filter);
         return repositoryFindingsService.findings(query, id, branchId);
     }
+
+    /** One finding of the repository with what the details panel shows: why it matters, where, what to do, history. */
+    @GetMapping("/{id}/findings/{findingId}")
+    public RepositoryFindingsService.FindingDetails finding(Principal principal, @PathVariable long id,
+                                                            @PathVariable long findingId) {
+        StatsFilter filter = new StatsFilter(null, null, null, null, List.of(id), null, null, null, null, null, null, null);
+        StatsQuery query = StatsQuery.of(statsScopeResolver.resolve(principal), filter);
+        return repositoryFindingsService.details(query, id, findingId);
+    }
 }

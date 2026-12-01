@@ -378,9 +378,26 @@ public class CreateFindingService {
         return vulnId + "|" + finding.getSeverity() + "|" + finding.getLocation();
     }
 
+    /**
+     * The vulnerability a secret is an instance of: its rule's description. Gitleaks gives none for custom rules, which
+     * used to put every such secret under one blank-named vulnerability; they are named after their rule instead. The
+     * changeset name-secrets-after-their-rule renamed the existing ones the same way, so they keep matching.
+     */
+    static String secretVulnerabilityName(Secret secret) {
+        String description = secret.getDescription();
+        if (description != null && !description.isBlank()) {
+            return description;
+        }
+        String rule = secret.getRuleId() == null ? "" : secret.getRuleId().trim();
+        if (rule.isEmpty()) {
+            return description == null ? "" : description;
+        }
+        return FindingSql.SECRET_RULE_PREFIX + rule.substring(0, Math.min(rule.length(), FindingSql.SECRET_RULE_MAX_LENGTH));
+    }
+
     public List<Finding> mapSecretsToFindings(List<Secret> secrets, CodeRepoBranch codeRepoBranch, CodeRepo codeRepo) {
         return secrets.stream().map(secret -> {
-            Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(secret.getDescription(), null, null, null, null, null, null, null);
+            Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(secretVulnerabilityName(secret), null, null, null, null, null, null, null);
             Finding finding = new Finding(
                     vulnerability,
                     null,
