@@ -1,0 +1,204 @@
+<c-modal size="lg" alignment="center" [visible]="visible" (visibleChange)="$event ? null : close()"
+         backdrop="static" aria-labelledby="add-repositories-title">
+  <c-modal-header>
+    <h5 cModalTitle id="add-repositories-title">Add repositories</h5>
+    <button cButtonClose type="button" (click)="close()" [attr.aria-label]="busy ? 'Hide; the work goes on' : 'Close'"></button>
+  </c-modal-header>
+
+  <c-modal-body class="insights-ui wizard">
+    <ol class="wizard-steps" aria-label="Steps">
+      <li *ngFor="let item of steps" [class.current]="item.step === step" [class.done]="item.step < step"
+          [attr.aria-current]="item.step === step ? 'step' : null">
+        <button type="button" class="wizard-step" [disabled]="item.step >= step || step === 4" (click)="goTo(item.step)">
+          <span class="wizard-step-number">{{ item.step < step ? '✓' : item.step }}</span>{{ item.label }}
+        </button>
+      </li>
+    </ol>
+
+    <!-- 1. Source -->
+    <section *ngIf="step === 1" aria-label="Source">
+      <div class="chip-group wizard-modes" role="tablist" *ngIf="isAdmin && savedProviders.length">
+        <button type="button" class="chip" role="tab" [class.active]="sourceMode === 'url'" [attr.aria-selected]="sourceMode === 'url'"
+                (click)="sourceMode = 'url'; sourceError = null">URL and token</button>
+        <button type="button" class="chip" role="tab" [class.active]="sourceMode === 'saved'" [attr.aria-selected]="sourceMode === 'saved'"
+                (click)="sourceMode = 'saved'; sourceError = null">Saved connection</button>
+      </div>
+
+      <ng-container *ngIf="sourceMode === 'url'">
+        <label class="wizard-label" for="wizard-url">Repository or provider address</label>
+        <div class="wizard-url-row">
+          <input id="wizard-url" class="filter-input wizard-input" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://gitlab.example.com/group/app  or  https://github.com"
+                 [(ngModel)]="url" (ngModelChange)="discovered = null; sourceError = null" (keydown.enter)="check()">
+          <span class="provider-badge" *ngIf="effectiveProvider && !askProvider" [title]="'Recognised as ' + providerLabel(effectiveProvider)">
+            {{ providerLabel(effectiveProvider) }}</span>
+        </div>
+        <p class="muted small wizard-help">
+          {{ looksLikeRepository ? 'Flow adds this repository, and lets you pick more from the same provider.'
+                                 : 'Paste one repository to add it, or the provider\'s address to choose from all you can reach.' }}
+        </p>
+
+        <div class="wizard-field" *ngIf="askProvider || provider">
+          <label class="wizard-label" for="wizard-provider">Provider</label>
+          <select id="wizard-provider" class="filter-input" [(ngModel)]="provider" [class.attention]="askProvider && !provider">
+            <option [ngValue]="null">Recognise from the address</option>
+            <option *ngFor="let item of providers" [ngValue]="item.key">{{ item.label }}</option>
+          </select>
+        </div>
+        <button type="button" class="link-button small" *ngIf="!askProvider && !provider" (click)="provider = guessedProvider ?? 'GITLAB'">
+          Choose the provider yourself</button>
+
+        <label class="wizard-label" for="wizard-token">Access token</label>
+        <input id="wizard-token" class="filter-input wizard-input" type="password" autocomplete="off" spellcheck="false"
+               [(ngModel)]="token" (ngModelChange)="sourceError = null" (keydown.enter)="check()">
+        <p class="muted small wizard-help">
+          {{ tokenHint }}
+          <a *ngIf="tokenLink" [href]="tokenLink" target="_blank" rel="noopener">Create one →</a>
+          The token is stored with each repository to clone it for scans.
+        </p>
+      </ng-container>
+
+      <div *ngIf="sourceMode === 'saved'" class="saved-providers" role="radiogroup" aria-label="Saved connections">
+        <button type="button" class="saved-provider" *ngFor="let saved of savedProviders" role="radio"
+                [class.active]="savedProvider?.id === saved.id" [attr.aria-checked]="savedProvider?.id === saved.id"
+                (click)="savedProvider = saved; sourceError = null">
+          <span class="strong">{{ providerLabel(saved.providerType) }}</span>
+          <span class="muted small">{{ host(saved.apiUrl) || saved.apiUrl }}</span>
+          <span class="muted small">{{ saved.syncedRepoCount ?? 0 }} synced · default team {{ saved.defaultTeamName }}</span>
+        </button>
+      </div>
+
+      <div class="wizard-alert" role="alert" *ngIf="sourceError">
+        {{ sourceError }}
+        <button type="button" class="link-button" *ngIf="discovered?.status === 'REPOSITORY_NOT_FOUND' && discovered?.repositories?.length"
+                (click)="browseInstead()">Choose from those</button>
+      </div>
+    </section>
+
+    <!-- 2. Repositories -->
+    <section *ngIf="step === 2" aria-label="Repositories">
+      <p class="wizard-ok">
+        <span aria-hidden="true">✓</span> The token works: {{ providerLabel(discovered?.provider) }} at {{ host(discovered?.instanceUrl ?? '') }},
+        {{ count(available.length) }}{{ discovered?.truncated ? '+' : '' }} repositories.
+      </p>
+      <div class="repo-list-filters">
+        <input type="search" class="filter-input repo-search" placeholder="Search repositories" aria-label="Search repositories"
+               [(ngModel)]="search">
+        <label class="wizard-check small" *ngIf="archivedCount">
+          <input type="checkbox" [(ngModel)]="showArchived"> Show {{ archivedCount }} archived</label>
+      </div>
+      <div class="wizard-list-head">
+        <label class="wizard-check">
+          <input type="checkbox" [checked]="allVisibleSelected" [disabled]="!selectableVisible.length" (change)="toggleVisible()">
+          {{ search ? 'Select all matching' : 'Select all' }}
+        </label>
+        <span class="muted small" *ngIf="addedCount">{{ addedCount }} already in Flow</span>
+        <span class="strong wizard-selected" aria-live="polite">{{ selected.size }} selected</span>
+      </div>
+      <ul class="wizard-repo-list" aria-label="Repositories you can add">
+        <li *ngFor="let repo of visibleRepositories; trackBy: trackRepo" [class.disabled]="repo.alreadyAdded"
+            [class.selected]="selected.has(repo.remoteId)">
+          <label>
+            <input type="checkbox" [checked]="selected.has(repo.remoteId) || repo.alreadyAdded" [disabled]="repo.alreadyAdded"
+                   (change)="toggle(repo)">
+            <span class="wizard-repo-path">{{ repo.path }}</span>
+            <span class="criticality-tag" *ngIf="repo.archived">Archived</span>
+            <span class="criticality-tag criticality-low" *ngIf="repo.alreadyAdded">In Flow</span>
+            <span class="muted small wizard-branch" *ngIf="repo.defaultBranch">{{ repo.defaultBranch }}</span>
+          </label>
+        </li>
+        <li class="stats-empty" *ngIf="!visibleRepositories.length">
+          {{ search ? 'No repository matches “' + search + '”.' : 'The token cannot read any repository.' }}</li>
+      </ul>
+      <p class="muted small" *ngIf="discovered?.truncated">Only the first {{ count(available.length) }} are listed; search narrows them.</p>
+    </section>
+
+    <!-- 3. Team -->
+    <section *ngIf="step === 3" aria-label="Team and settings">
+      <p class="wizard-ok" *ngIf="chosen.length === 1">
+        <span aria-hidden="true">✓</span> Adding <span class="strong">{{ chosen[0].path }}</span>
+        <button type="button" class="link-button" *ngIf="available.length > 1" (click)="step = 2">Choose more</button>
+      </p>
+      <p class="wizard-ok" *ngIf="chosen.length > 1">
+        <span aria-hidden="true">✓</span> Adding <span class="strong">{{ chosen.length }} repositories</span>
+        <button type="button" class="link-button" (click)="step = 2">Change</button>
+      </p>
+
+      <label class="wizard-label" for="wizard-team">Team</label>
+      <div class="wizard-url-row" *ngIf="!addingTeam">
+        <select id="wizard-team" class="filter-input wizard-input" [(ngModel)]="teamId">
+          <option [ngValue]="null" disabled>Choose a team…</option>
+          <option *ngFor="let team of teams" [ngValue]="team.id">{{ team.name }}</option>
+        </select>
+        <button type="button" class="view-toggle" *ngIf="canCreateTeam" (click)="addingTeam = true; teamError = null">New team</button>
+      </div>
+      <div class="wizard-url-row" *ngIf="addingTeam">
+        <input class="filter-input wizard-input" placeholder="Team name" aria-label="New team name" [(ngModel)]="newTeamName"
+               (keydown.enter)="createTeam()">
+        <button type="button" class="view-toggle" [disabled]="!newTeamName.trim() || creatingTeam" (click)="createTeam()">Create</button>
+        <button type="button" class="link-button" (click)="addingTeam = false">Cancel</button>
+      </div>
+      <p class="muted small wizard-help">The team's members see the repositories and their findings.</p>
+      <div class="wizard-alert" role="alert" *ngIf="teamError">{{ teamError }}</div>
+
+      <span class="wizard-label" id="wizard-criticality">Business criticality</span>
+      <div class="wizard-criticality" role="radiogroup" aria-labelledby="wizard-criticality">
+        <button type="button" *ngFor="let item of criticalities" role="radio" class="saved-provider"
+                [class.active]="criticality === item.key" [attr.aria-checked]="criticality === item.key" (click)="criticality = item.key">
+          <span class="strong">{{ item.label }}</span><span class="muted small">{{ item.hint }}</span>
+        </button>
+      </div>
+
+      <label class="wizard-check wizard-sync" *ngIf="canKeepSynced">
+        <input type="checkbox" [(ngModel)]="keepSynced">
+        <span>Save this connection and add every repository this token can read to {{ teamName || 'the team' }}, now and as new ones appear</span>
+      </label>
+      <p class="muted small wizard-help">Each repository is scanned right after it is added.</p>
+    </section>
+
+    <!-- 4. Add and scan -->
+    <section *ngIf="step === 4" aria-label="Adding and scanning">
+      <div class="wizard-progress-head">
+        <span class="strong" aria-live="polite">{{ summary }}</span>
+        <span class="muted small" *ngIf="following">You can close this window; the scans go on.</span>
+      </div>
+      <div class="wizard-progress" role="progressbar" [attr.aria-valuenow]="percentDone" aria-valuemin="0" aria-valuemax="100"
+           [attr.aria-label]="summary">
+        <span [style.width.%]="percentDone"></span>
+      </div>
+      <ul class="wizard-repo-list wizard-results">
+        <li *ngFor="let row of rows" [ngClass]="'state-' + row.state">
+          <span class="state-icon" aria-hidden="true">
+            <c-spinner *ngIf="row.state === 'adding' || row.state === 'scanning'" size="sm"></c-spinner>
+            <ng-container *ngIf="row.state === 'scanned' || row.state === 'queued'">✓</ng-container>
+            <ng-container *ngIf="row.state === 'failed'">✕</ng-container>
+            <ng-container *ngIf="row.state === 'exists'">–</ng-container>
+            <ng-container *ngIf="row.state === 'waiting'">·</ng-container>
+          </span>
+          <span class="wizard-repo-path">
+            <a *ngIf="row.repositoryId; else plain" [routerLink]="['/show-repo', row.repositoryId]" (click)="close()">{{ row.item.path }}</a>
+            <ng-template #plain>{{ row.item.path }}</ng-template>
+          </span>
+          <span class="state-label">{{ stateLabel(row) }}</span>
+          <span class="muted small state-message" *ngIf="row.message && row.state === 'failed'">{{ row.message }}</span>
+        </li>
+      </ul>
+      <p class="muted small" *ngIf="keepSynced && !importing">The connection is saved; other repositories are added in the background.</p>
+    </section>
+  </c-modal-body>
+
+  <c-modal-footer class="insights-ui">
+    <button type="button" class="filter-reset me-auto" *ngIf="step === 2 || step === 3" (click)="back()">Back</button>
+    <ng-container *ngIf="step < 4">
+      <button type="button" cButton color="secondary" variant="ghost" (click)="close()">Cancel</button>
+      <button type="button" cButton color="primary" [disabled]="!canContinue" (click)="next()">
+        <c-spinner *ngIf="checking" size="sm" class="me-2"></c-spinner>
+        {{ step === 1 ? (checking ? 'Checking access…' : 'Check access') : step === 2 ? 'Continue with ' + selected.size : 'Add ' + selected.size + (selected.size === 1 ? ' repository' : ' repositories') }}
+      </button>
+    </ng-container>
+    <ng-container *ngIf="step === 4">
+      <button type="button" cButton color="secondary" variant="ghost" *ngIf="!busy" (click)="reset()">Add more</button>
+      <button type="button" cButton color="primary" (click)="close()">{{ busy ? 'Hide' : 'Done' }}</button>
+    </ng-container>
+  </c-modal-footer>
+</c-modal>

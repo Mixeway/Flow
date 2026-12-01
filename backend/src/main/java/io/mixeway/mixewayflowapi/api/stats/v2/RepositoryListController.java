@@ -28,6 +28,7 @@ public class RepositoryListController {
     @GetMapping
     public RepositoryListService.RepositoryPage list(Principal principal,
                                                      @RequestParam(required = false) List<Long> teamIds,
+                                                     @RequestParam(required = false) List<Long> ids,
                                                      @RequestParam(required = false) List<Criticality> criticalities,
                                                      @RequestParam(required = false) String search,
                                                      @RequestParam(required = false) List<RepositoryListService.Attention> attention,
@@ -35,7 +36,7 @@ public class RepositoryListController {
                                                      @RequestParam(defaultValue = "false") boolean ascending,
                                                      @RequestParam(defaultValue = "0") int page,
                                                      @RequestParam(defaultValue = "25") int size) {
-        StatsFilter filter = new StatsFilter(null, null, null, teamIds, null, null, null, null, null, null, null, criticalities);
+        StatsFilter filter = new StatsFilter(null, null, null, teamIds, ids, null, null, null, null, null, null, criticalities);
         StatsQuery query = StatsQuery.of(statsScopeResolver.resolve(principal), filter);
         return repositoryListService.list(query, search, attention != null ? attention : List.of(), sort, ascending,
                 Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));

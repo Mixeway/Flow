@@ -35,25 +35,13 @@ import {IconSetService, IconSetModule} from "@coreui/icons-angular";
 import {brandSet, cilEnvelopeOpen, flagSet, freeSet} from "@coreui/icons";
 import {Router, RouterLink} from "@angular/router";
 import {AuthService} from "../../service/AuthService";
-import {GitLabService} from "../../service/GitLabService";
 import {DashboardService} from "../../service/DashboardService";
 import {TeamService} from "../../service/TeamService";
-import {gitRepoUrlValidator} from "../../utils/GitRepoUrlValidator";
-import {GitHubService} from "../../service/GitHubService";
-import {GiteaService} from "../../service/GiteaService";
-import {BitbucketService} from "../../service/BitbucketService";
 import {CloudService} from "../../service/CloudService";
 import {AppConfigService} from "../../service/AppConfigService";
 import {RepositoryKpiStripComponent} from "./components/repository-kpi-strip.component";
 import {RepositoryListComponent} from "./components/repository-list.component";
-
-interface RepoRow {
-    id: number;
-    name: string;
-    namespace: string;
-    repo_url: string;
-    imported: boolean;
-}
+import {AddRepositoriesWizardComponent} from "./components/add-repositories-wizard.component";
 
 interface CodeRepo {
     id: number;
@@ -66,14 +54,6 @@ interface CodeRepo {
     sca: string;
     dast: string;
     gitlab: string;
-}
-
-interface CreateRepo {
-    name: string;
-    repoUrl: string;
-    accessToken: string;
-    remoteId: number;
-    team: number;
 }
 
 interface SimpleUser {
@@ -114,21 +94,17 @@ interface CloudSubscription {
         ModalTitleDirective, SpinnerComponent, TooltipDirective, NgForOf, ToasterComponent,
         ToastComponent, ToastHeaderComponent, ToastBodyComponent, TabDirective, TabsComponent,
         TabsListComponent, TabsContentComponent, TabPanelComponent, NgClass, RouterLink, DatePipe,
-        RepositoryKpiStripComponent, RepositoryListComponent
+        RepositoryKpiStripComponent, RepositoryListComponent, AddRepositoriesWizardComponent
     ]
 })
 export class DashboardComponent implements OnInit {
     private static readonly SEARCH_DEBOUNCE_MS = 300;
 
     @ViewChild('actionsTemplate', {static: true}) actionsTemplate!: TemplateRef<any>;
-    @Output() repoImported = new EventEmitter<{ repoUrl: string, accessToken: string }>();
-    importRepoForm: FormGroup;
-    importSingleRepoForm: FormGroup;
     newTeamForm: FormGroup;
     isLoading = false;
     repoUrl: string = "";
     accessToken: string = "";
-    selectedRepo: string = "GitLab";
     teams: Team[] = [];
     teamsForSelect: Team[] = [];
     private allTeams: Team[] = [];
@@ -149,8 +125,6 @@ export class DashboardComponent implements OnInit {
     @Output() userRoleSet: EventEmitter<string> = new EventEmitter<string>();
     appInfo: any;
     role: string | null = "none";
-    public visibleConnectProvider = false;
-    connectProviderForm: FormGroup;
     isAdmin = false;
     isTeamManager = false;
     providerRows: any[] = [];
@@ -164,6 +138,8 @@ export class DashboardComponent implements OnInit {
     selectedRepos: any[] = [];
     /** Changes whenever repositories were added or changed, so the list and its numbers load again. */
     repoListVersion = 0;
+    /** How far the add-repositories wizard is while it works hidden, or null. */
+    addProgress: string | null = null;
     visibleChangeTeamModal = false;
     changeTeamForm: FormGroup;
     visibleChangeTokenModal = false;
@@ -171,11 +147,6 @@ export class DashboardComponent implements OnInit {
 
 
 
-
-    repoRows: RepoRow[] = []
-    allImportRepoRows: RepoRow[] = [];
-    filteredImportRepoRows: RepoRow[] = [];
-    importRepoSearchTerm = '';
 
     cloudRows: CloudSubscription[] = [];
     cloudTotalCount = 0;
@@ -191,9 +162,6 @@ export class DashboardComponent implements OnInit {
     teamsCurrentPage = 0;
     teamsSearchTerm = '';
     teamsTableLoading = false;
-    importRepoTotalCount = 0;
-    importRepoPageSize = 50;
-    importRepoCurrentPage = 0;
     providerSearchTerm = '';
     private cloudSearchDebounceTimer?: ReturnType<typeof setTimeout>;
     private teamsSearchDebounceTimer?: ReturnType<typeof setTimeout>;
@@ -209,38 +177,16 @@ export class DashboardComponent implements OnInit {
         private fb: FormBuilder,
         private router: Router,
         private authService: AuthService,
-        private gitLabService: GitLabService,
         private dashboardService: DashboardService,
         private teamService: TeamService,
-        private gitHubService: GitHubService,
-        private giteaService: GiteaService,
-        private bitbucketService: BitbucketService,
         private cloudService: CloudService,
         private appInfoService: AppConfigService
     ) {
         // iconSet singleton
         iconSet.icons = {...freeSet, ...iconSet, ...brandSet};
-        this.importRepoForm = this.fb.group({
-            repoUrl: ['', [Validators.required, Validators.pattern('https?://.+')]],
-            accessToken: ['', Validators.required],
-            team: ['', Validators.required],
-            repoType: ['gitlab', Validators.required]
-        });
-        this.importSingleRepoForm = this.fb.group({
-            repoUrl: ['', [Validators.required, gitRepoUrlValidator()]],
-            accessToken: ['', Validators.required],
-            team: ['', Validators.required],
-            repoType: ['gitlab', Validators.required]
-        });
         this.newTeamForm = this.fb.group({
             name: ['', Validators.required],
             remoteIdentifier: ['']
-        });
-        this.connectProviderForm = this.fb.group({
-            providerType: ['GITHUB', Validators.required],
-            apiUrl: ['', Validators.required],
-            accessToken: ['', Validators.required],
-            defaultTeamId: ['', Validators.required]
         });
         this.changeTeamForm = this.fb.group({
             newTeamId: ['', Validators.required]
@@ -336,36 +282,6 @@ export class DashboardComponent implements OnInit {
         });
     }
 
-    // Add methods to handle the new modal
-    connectProviderModal() {
-        this.ensureTeamsLoaded();
-        this.visibleConnectProvider = true;
-    }
-
-    handleConnectProviderChange(event: boolean) {
-        this.visibleConnectProvider = event;
-    }
-
-
-// Add the submission logic
-    onSubmitConnectProvider() {
-        if (this.connectProviderForm.invalid) {
-            this.showToast("danger", "Please fill all fields for the provider connection.");
-            return;
-        }
-        const formData = this.connectProviderForm.value;
-
-        // A new service method in DashboardService would be needed
-        this.dashboardService.connectProvider(formData).subscribe({
-            next: () => {
-                this.showToast("success", "Provider connected successfully. Initial sync has started.");
-                this.visibleConnectProvider = false;
-            },
-            error: (err) => {
-                this.showToast("danger", `Connection failed: ${err.error.message || 'Please check details and try again.'}`);
-            }
-        });
-    }
 
     ngOnInit(): void {
         let userRole = localStorage.getItem('userRole');
@@ -578,9 +494,6 @@ export class DashboardComponent implements OnInit {
             next: (response) => {
                 this.reposForTeams = response ?? [];
                 this.reposForTeamsLoaded = true;
-                if (this.allImportRepoRows.length) {
-                    this.updateImportRepoRows(this.allImportRepoRows);
-                }
                 if (this.teamsLoaded) {
                     this.rebuildTeamsWithStatuses();
                 }
@@ -761,120 +674,6 @@ export class DashboardComponent implements OnInit {
         }
     }
 
-    updateFilterRepo(event: any) {
-        this.importRepoSearchTerm = (event?.target?.value || '').toLowerCase().trim();
-        this.applyImportRepoFilter();
-    }
-
-    onImportRepoPage(event: { offset: number }) {
-        const requestedPage = event?.offset ?? 0;
-        if (requestedPage === this.importRepoCurrentPage) {
-            return;
-        }
-        this.loadImportReposPage(requestedPage);
-    }
-
-    loadImportReposPage(page = 0) {
-        if (this.allImportRepoRows.length > 0) {
-            this.importRepoCurrentPage = page;
-            this.refreshImportRepoView();
-            return;
-        }
-
-        this.isLoading = true;
-
-        if (this.selectedRepo === 'GitLab') {
-            this.gitLabService.getAllProjects(this.accessToken).subscribe({
-                next: (projects) => this.updateImportRepoRows(projects.map((proj: any) => ({
-                    id: proj.id,
-                    name: proj.name,
-                    repo_url: proj.web_url,
-                    namespace: proj.path_with_namespace,
-                    imported: false
-                }))),
-                error: (error) => this.handleImportRepoPageError(error),
-                complete: () => this.isLoading = false
-            });
-        } else if (this.selectedRepo === 'GitHub') {
-            this.gitHubService.getAllRepositories(this.accessToken).subscribe({
-                next: (projects) => this.updateImportRepoRows(projects.map((proj: any) => ({
-                    id: proj.id,
-                    name: proj.name,
-                    repo_url: proj.web_url,
-                    namespace: proj.path_with_namespace,
-                    imported: false
-                }))),
-                error: (error) => this.handleImportRepoPageError(error),
-                complete: () => this.isLoading = false
-            });
-        } else if (this.selectedRepo === 'Gitea') {
-            this.giteaService.getAllRepositories(this.accessToken).subscribe({
-                next: (projects) => this.updateImportRepoRows(projects.map((proj: any) => ({
-                    id: proj.id,
-                    name: proj.name,
-                    repo_url: proj.web_url,
-                    namespace: proj.path_with_namespace,
-                    imported: false
-                }))),
-                error: (error) => this.handleImportRepoPageError(error),
-                complete: () => this.isLoading = false
-            });
-        } else if (this.selectedRepo === 'Bitbucket') {
-            this.bitbucketService.getAllRepositories(this.accessToken).subscribe({
-                next: (projects) => this.updateImportRepoRows(projects.map((proj: any) => ({
-                    id: proj.id,
-                    name: proj.name,
-                    repo_url: proj.web_url,
-                    namespace: proj.path_with_namespace,
-                    imported: false
-                }))),
-                error: (error) => this.handleImportRepoPageError(error),
-                complete: () => this.isLoading = false
-            });
-        } else {
-            this.isLoading = false;
-            this.toastStatus = "danger";
-            this.toastMessage = "Unknown repo type.";
-            this.toggleToast();
-        }
-    }
-
-    private updateImportRepoRows(repos: RepoRow[]) {
-        this.allImportRepoRows = repos.map((repo) => ({
-            ...repo,
-            imported: this.reposForTeams.some(row => row.repo_url === repo.repo_url)
-        }));
-        this.applyImportRepoFilter();
-    }
-
-    private applyImportRepoFilter() {
-        if (!this.importRepoSearchTerm) {
-            this.filteredImportRepoRows = [...this.allImportRepoRows];
-        } else {
-            this.filteredImportRepoRows = this.allImportRepoRows.filter((repo) =>
-                repo.name.toLowerCase().includes(this.importRepoSearchTerm) ||
-                repo.namespace.toLowerCase().includes(this.importRepoSearchTerm) ||
-                repo.repo_url.toLowerCase().includes(this.importRepoSearchTerm)
-            );
-        }
-        this.importRepoCurrentPage = 0;
-        this.refreshImportRepoView();
-    }
-
-    private refreshImportRepoView() {
-        const start = this.importRepoCurrentPage * this.importRepoPageSize;
-        const end = start + this.importRepoPageSize;
-        this.importRepoTotalCount = this.filteredImportRepoRows.length;
-        this.repoRows = this.filteredImportRepoRows.slice(start, end);
-    }
-
-    private handleImportRepoPageError(error: any) {
-        console.error('Error fetching repositories page:', error);
-        this.toastStatus = "danger";
-        this.toastMessage = "Error fetching repositories from provider.";
-        this.toggleToast();
-    }
-
     click(row: any) {
         this.router.navigate(['/show-repo/' + row.id]);
         // alert(JSON.stringify(row));
@@ -889,112 +688,15 @@ export class DashboardComponent implements OnInit {
         this.router.navigate(['/show-team/' + row.id]);
     }
 
-    public visible = false;
-    public visibleSingleRepoModal = false;
-    public visibleList = false;
     public visibleNewTeam = false;
 
-    importRepoModal() {
-        this.ensureTeamsLoaded();
-        this.visible = !this.visible;
-    }
-
-    handleImportRepoChange(event: any) {
-        this.visible = event;
-    }
-
-    handleListRepoChange(event: any) {
-        //this.visible = false;
-        this.visibleList = event;
-    }
-
     closeModal() {
-        this.visible = false;
-        this.visibleList = false;
         this.visibleNewTeam = false;
-        this.visibleSingleRepoModal = false;
-        this.visibleConnectProvider = false; // Add this line
         this.visibleChangeTokenModal = false;
     }
 
     closeNewTeamModal() {
         this.visibleNewTeam = false;
-    }
-
-    onSubmit(): void {
-        if (this.importRepoForm.valid) {
-            this.repoImported.emit(this.importRepoForm.value);
-            this.repoUrl = this.importRepoForm.value.repoUrl;  // Store repoUrl
-            this.accessToken = this.importRepoForm.value.accessToken;  // Store accessToken
-            this.importRepoCurrentPage = 0;
-            this.importRepoTotalCount = 0;
-            this.importRepoSearchTerm = '';
-            this.repoRows = [];
-            this.allImportRepoRows = [];
-            this.filteredImportRepoRows = [];
-
-            if (this.selectedRepo === 'GitLab') {
-                this.gitLabService.setApiUrl(this.repoUrl);
-            } else if (this.selectedRepo === 'GitHub') {
-                this.gitHubService.setApiUrl(this.repoUrl);
-            } else if (this.selectedRepo === 'Gitea') {
-                this.giteaService.setApiUrl(this.repoUrl);
-            } else if (this.selectedRepo === 'Bitbucket') {
-                this.bitbucketService.setApiUrl(this.repoUrl);
-            } else {
-                this.toastStatus = "danger"
-                this.toastMessage = "Unknown repo type."
-                this.toggleToast();
-                return;
-            }
-
-            this.visible = false;
-            this.visibleList = true;
-            this.ensureReposForTeamsLoaded(true);
-            this.loadImportReposPage(0);
-        }
-    }
-
-    importRepo(row: any) {
-        this.visible=false;
-        var repoObject: CreateRepo = {
-            name: row.namespace,
-            remoteId: row.id,
-            repoUrl: this.repoUrl,
-            accessToken: this.accessToken,
-            team: this.importRepoForm.value.team,
-        }
-        if (this.selectedRepo === 'GitHub') {
-            repoObject.repoUrl = this.gitHubService.gitHubApiUrl
-        } else if (this.selectedRepo === 'Gitea') {
-            repoObject.repoUrl = this.repoUrl
-        } else if (this.selectedRepo === 'Bitbucket') {
-            repoObject.repoUrl = this.bitbucketService.getApiUrl()
-        }
-        row.imported = true;
-        const importedUrl = row.repo_url;
-        this.allImportRepoRows = this.allImportRepoRows.map(repo => ({
-            ...repo,
-            imported: repo.repo_url === importedUrl ? true : repo.imported
-        }));
-        this.filteredImportRepoRows = this.filteredImportRepoRows.map(repo => ({
-            ...repo,
-            imported: repo.repo_url === importedUrl ? true : repo.imported
-        }));
-        this.refreshImportRepoView();
-        this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
-            next: (response) => {
-                this.toastStatus = "success"
-                this.toastMessage = "Successfully imported repo: " + this.repoUrl
-                this.toggleToast();
-                this.repoListVersion++;
-            },
-            error: (error) => {
-                this.toastStatus = "danger"
-                this.toastMessage = this.resolveRepoImportErrorMessage(error)
-                this.toggleToast();
-            }
-        });
     }
 
     handleNewTeam(event: any) {
@@ -1017,8 +719,7 @@ export class DashboardComponent implements OnInit {
     }
 
     onVisibleChange($event: boolean) {
-        //this.visible = $event;
-        this.percentage = !this.visible ? 0 : this.percentage;
+        this.percentage = $event ? this.percentage : 0;
     }
 
     onSubmitNewTeam() {
@@ -1043,255 +744,11 @@ export class DashboardComponent implements OnInit {
         }
     }
 
-    importSingleRepoModal() {
-        this.ensureTeamsLoaded();
-        this.visibleSingleRepoModal = true;
-    }
-
-    selectRepoType(type: string) {
-        this.selectedRepo = type;
-    }
-
-    handleImportSingleRepoChange(event: boolean) {
-        this.visibleSingleRepoModal = event;
-    }
-
-    onSubmitSingleRepo() {
-        if (this.importSingleRepoForm.invalid) {
-            this.showToast("danger", "Please fill in all required fields correctly.");
-            return;
-        }
-
-        const {repoUrl, accessToken, team} = this.importSingleRepoForm.value;
-
-        if (this.selectedRepo === 'GitLab') {
-            // Set the base API URL based on the repo URL
-            this.gitLabService.setApiUrl(repoUrl);
-            // Get the project details
-            this.gitLabService.getProjectDetailsFromUrl(repoUrl, accessToken).subscribe({
-                next: (response) => {
-                    if (!response || !response.id) {
-                        this.showToast("danger", "Problem loading Git repo details. Make sure that both URL to repo and AccessToken are correct.");
-                        return;
-                    }
-                    const strippedRepoUrl = this.getBaseUrl(repoUrl);
-
-                    const repoObject: CreateRepo = {
-                        name: response.name,
-                        remoteId: response.id,
-                        repoUrl: strippedRepoUrl,
-                        accessToken,
-                        team,
-                    };
-
-                    this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
-                        next: () => {
-                            this.showToast("success", `Successfully imported repo: ${repoUrl}`);
-                            this.repoListVersion++;
-                            this.visibleSingleRepoModal = false;
-                        },
-                        error: (error) => {
-                            this.showToast("danger", this.resolveRepoImportErrorMessage(error));
-                        },
-                    });
-                },
-                error: () => {
-                    this.showToast("danger", "Problem loading Git repo details. Make sure that both URL to repo and AccessToken are correct.");
-                }
-            });
-        } else if (this.selectedRepo === 'Gitea') {
-            // Set the base API URL based on the repo URL
-            this.giteaService.setApiUrl(repoUrl);
-            // Get the repository details
-            this.giteaService.getRepositoryDetailsFromUrl(repoUrl, accessToken).subscribe({
-                next: (response) => {
-                    if (!response || !response.id) {
-                        this.showToast("danger", "Problem loading Git repo details. Make sure that both URL to repo and AccessToken are correct.");
-                        return;
-                    }
-                    const strippedRepoUrl = this.getBaseUrl(repoUrl);
-
-                    const repoObject: CreateRepo = {
-                        name: response.full_name,
-                        remoteId: response.id,
-                        repoUrl: strippedRepoUrl,
-                        accessToken,
-                        team,
-                    };
-
-                    this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
-                        next: () => {
-                            this.showToast("success", `Successfully imported repo: ${repoUrl}`);
-                            this.repoListVersion++;
-                            this.visibleSingleRepoModal = false;
-                        },
-                        error: (error) => {
-                            this.showToast("danger", this.resolveRepoImportErrorMessage(error));
-                        },
-                    });
-                },
-                error: () => {
-                    this.showToast("danger", "Problem loading Git repo details. Make sure that both URL to repo and AccessToken are correct.");
-                }
-            });
-        } else if (this.selectedRepo === 'GitHub') {
-            this.gitHubService.setApiUrl(repoUrl);
-            this.gitHubService.getRepositoryDetailsFromUrl(repoUrl, accessToken).subscribe({
-                next: (response) => {
-                    if (!response || !response.id) {
-                        this.showToast("danger", "Problem loading Git repo details. Make sure that both URL to repo and AccessToken are correct.");
-                        return;
-                    }
-                    const strippedRepoUrl = this.getBaseUrl(repoUrl);
-
-                    const repoObject: CreateRepo = {
-                        name: response.full_name,
-                        remoteId: response.id,
-                        repoUrl: this.gitHubService.getApiUrl(),
-                        accessToken,
-                        team,
-                    };
-
-                    this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
-                        next: () => {
-                            this.showToast("success", `Successfully imported repo: ${repoUrl}`);
-                            this.repoListVersion++;
-                            this.visibleSingleRepoModal = false;
-                        },
-                        error: (error) => {
-                            this.showToast("danger", this.resolveRepoImportErrorMessage(error));
-                        },
-                    });
-                },
-                error: () => {
-                    this.showToast("danger", "Problem loading Git repo details. Make sure that both URL to repo and AccessToken are correct.");
-                }
-            });
-        } else if (this.selectedRepo === 'Bitbucket') {
-            this.bitbucketService.setApiUrl(repoUrl);
-            this.bitbucketService.getRepositoryDetailsFromUrl(repoUrl, accessToken).subscribe({
-                next: (response) => {
-                    if (!response || !response.id) {
-                        this.showToast("danger", "Problem loading Bitbucket repo details. Make sure that both URL to repo and AccessToken are correct.");
-                        return;
-                    }
-
-                    const repoObject: CreateRepo = {
-                        name: response.full_name,
-                        remoteId: response.id,
-                        repoUrl: this.bitbucketService.getApiUrl(),
-                        accessToken,
-                        team,
-                    };
-
-                    this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
-                        next: () => {
-                            this.showToast("success", `Successfully imported repo: ${repoUrl}`);
-                            this.repoListVersion++;
-                            this.visibleSingleRepoModal = false;
-                        },
-                        error: (error) => {
-                            this.showToast("danger", this.resolveRepoImportErrorMessage(error));
-                        },
-                    });
-                },
-                error: () => {
-                    this.showToast("danger", "Problem loading Bitbucket repo details. Make sure that both URL to repo and AccessToken are correct.");
-                }
-            });
-        }
-    }
-
     // Helper method to show toast notifications
     showToast(status: string, message: string) {
         this.toastStatus = status;
         this.toastMessage = message;
         this.toggleToast();
-    }
-
-    private resolveRepoImportErrorMessage(error: any): string {
-        const apiMessage = error?.error?.status || error?.error?.message;
-        if (typeof apiMessage === 'string' && apiMessage.trim().length > 0) {
-            return apiMessage;
-        }
-        return "Problem during repo import. If it will keep occurring contact system administrator.";
-    }
-
-    // Helper method to get the base URL
-    private getBaseUrl(url: string): string {
-        try {
-            const parsedUrl = new URL(url);
-            return parsedUrl.port ? `${parsedUrl.protocol}//${parsedUrl.host}` : `${parsedUrl.protocol}//${parsedUrl.hostname}`;
-        } catch (e) {
-            console.error("Invalid URL provided:", e);
-            return url;  // Return the original URL if there's an error parsing it
-        }
-    }
-
-    // Helper methods for provider-specific placeholders and examples
-    getRepoUrlPlaceholder(): string {
-        if (this.selectedRepo === 'GitLab') {
-            return 'https://gitlab.com/namespace/project';
-        } else if (this.selectedRepo === 'GitHub') {
-            return 'https://github.com/username/repo';
-        } else if (this.selectedRepo === 'Gitea') {
-            return 'https://gitea.example.com/username/repo';
-        } else if (this.selectedRepo === 'Bitbucket') {
-            return 'https://bitbucket.org/workspace/repo';
-        }
-        return 'https://example.com/username/repo';
-    }
-
-    getRepoUrlExample(): string {
-        if (this.selectedRepo === 'GitLab') {
-            return 'https://gitlab.com/namespace/project';
-        } else if (this.selectedRepo === 'GitHub') {
-            return 'https://github.com/username/repo';
-        } else if (this.selectedRepo === 'Gitea') {
-            return 'https://gitea.example.com/username/repo';
-        } else if (this.selectedRepo === 'Bitbucket') {
-            return 'https://bitbucket.org/workspace/repo';
-        }
-        return 'https://example.com/username/repo';
-    }
-
-    getBaseUrlPlaceholder(): string {
-        if (this.selectedRepo === 'GitLab') {
-            return 'https://gitlab.com';
-        } else if (this.selectedRepo === 'GitHub') {
-            return 'https://github.com';
-        } else if (this.selectedRepo === 'Gitea') {
-            return 'https://gitea.example.com';
-        } else if (this.selectedRepo === 'Bitbucket') {
-            return 'https://bitbucket.org';
-        }
-        return 'https://example.com';
-    }
-
-    getBaseUrlExample(): string {
-        if (this.selectedRepo === 'GitLab') {
-            return 'https://gitlab.com';
-        } else if (this.selectedRepo === 'GitHub') {
-            return 'https://github.com';
-        } else if (this.selectedRepo === 'Gitea') {
-            return 'https://gitea.example.com';
-        } else if (this.selectedRepo === 'Bitbucket') {
-            return 'https://bitbucket.org';
-        }
-        return 'https://example.com';
-    }
-
-    getTokenInstructions(): string {
-        if (this.selectedRepo === 'GitLab') {
-            return 'Create token at GitLab > Settings > Access Tokens';
-        } else if (this.selectedRepo === 'GitHub') {
-            return 'Create token at GitHub > Settings > Developer settings > Personal access tokens';
-        } else if (this.selectedRepo === 'Gitea') {
-            return 'Create token at Gitea > Settings > Applications > Generate New Token';
-        } else if (this.selectedRepo === 'Bitbucket') {
-            return 'For App Password use format username:app_password. For OAuth/Access Token paste the token directly.';
-        }
-        return 'Create a personal access token';
     }
 
     /**

@@ -25,6 +25,9 @@ export class RepositoryListService {
     if (query.teamIds.length) {
       params = params.set('teamIds', query.teamIds.join(','));
     }
+    if (query.ids?.length) {
+      params = params.set('ids', query.ids.join(','));
+    }
     if (query.criticalities.length) {
       params = params.set('criticalities', query.criticalities.join(','));
     }

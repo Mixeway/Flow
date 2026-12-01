@@ -44,11 +44,25 @@ public class GitLabApiClientService {
      * @return A Flux emitting all found projects across all pages.
      */
     public Flux<ImportCodeRepoResponseDto> fetchAllProjects(String repoUrl, String accessToken) {
-        // Build the initial URI for the first page of results.
-        String initialUri = UriComponentsBuilder.fromHttpUrl(repoUrl)
+        return fetchProjects(UriComponentsBuilder.fromHttpUrl(repoUrl)
                 .path(PROJECTS_API_PATH)
                 .queryParam("per_page", 100)
-                .toUriString();
+                .toUriString(), accessToken);
+    }
+
+    /**
+     * The projects the token's user is a member of. Unlike {@link #fetchAllProjects}, this leaves out public projects
+     * the user merely can see, which on gitlab.com are all of them.
+     */
+    public Flux<ImportCodeRepoResponseDto> fetchMemberProjects(String repoUrl, String accessToken) {
+        return fetchProjects(UriComponentsBuilder.fromHttpUrl(repoUrl)
+                .path(PROJECTS_API_PATH)
+                .queryParam("membership", true)
+                .queryParam("per_page", 100)
+                .toUriString(), accessToken);
+    }
+
+    private Flux<ImportCodeRepoResponseDto> fetchProjects(String initialUri, String accessToken) {
 
         // Use Flux.expand to recursively fetch pages until there are no more.
         return fetchGitLabPage(initialUri, accessToken)

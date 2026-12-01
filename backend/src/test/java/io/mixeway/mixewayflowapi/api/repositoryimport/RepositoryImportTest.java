@@ -1,0 +1,212 @@
+package io.mixeway.mixewayflowapi.api.repositoryimport;
+
+import io.mixeway.mixewayflowapi.api.coderepo.dto.CreateCodeRepoRequestDto;
+import io.mixeway.mixewayflowapi.api.repositoryimport.RepositoryImportDtos.*;
+import io.mixeway.mixewayflowapi.config.TestConfig;
+import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
+import io.mixeway.mixewayflowapi.db.entity.Criticality;
+import io.mixeway.mixewayflowapi.db.repository.CodeRepoRepository;
+import io.mixeway.mixewayflowapi.domain.coderepo.CreateCodeRepoService;
+import io.mixeway.mixewayflowapi.integrations.repo.apiclient.GitLabApiClientService;
+import io.mixeway.mixewayflowapi.integrations.repo.dto.ImportCodeRepoResponseDto;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+
+import java.net.URI;
+import java.security.Principal;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+/**
+ * The add-repositories wizard lists what a token can read and adds the chosen repositories to a team the caller
+ * manages. The fixture users: {@code admin} (ADMIN), {@code user} (USER) in teams 1 and 3, {@code manager}
+ * (TEAM_MANAGER) in teams 2 and 3. Fixture repositories live on gitlab.com, one of them mixingsecurity/dbmixer.
+ */
+@SpringBootTest
+@ActiveProfiles("ut")
+@Import(TestConfig.class)
+@Transactional
+class RepositoryImportTest {
+
+    private static final String TOKEN = "test-token";
+    private static final long MANAGERS_TEAM = 2L;
+    private static final long OTHER_TEAM = 1L;
+
+
+    @Autowired
+    private RepositoryImportController controller;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private CodeRepoRepository codeRepoRepository;
+    @MockBean
+    private GitLabApiClientService gitLabApiClientService;
+    @MockBean
+    private CreateCodeRepoService createCodeRepoService;
+
+    @Test
+    void discoveryListsTheRepositoriesAndMarksTheOnesAlreadyAdded() {
+        when(gitLabApiClientService.fetchMemberProjects("https://gitlab.com", TOKEN))
+                .thenReturn(Flux.just(project(11, "mixingsecurity/dbmixer"), project(12, "group/new-service")));
+
+        DiscoverResponse found = controller.discover(new DiscoverRequest(null, "https://gitlab.com/group/new-service.git", TOKEN, null), asManager());
+
+        assertEquals(DiscoverStatus.OK, found.status());
+        assertEquals(CodeRepo.RepoType.GITLAB, found.provider());
+        assertEquals("https://gitlab.com", found.instanceUrl());
+        assertEquals(12L, found.pasted());
+        assertEquals(List.of("group/new-service", "mixingsecurity/dbmixer"), found.repositories().stream().map(RemoteRepository::path).toList());
+        assertTrue(found.repositories().get(1).alreadyAdded());
+        assertFalse(found.repositories().get(0).alreadyAdded());
+    }
+
+    @Test
+    void aRepositoryTheTokenCannotSeeIsReported() {
+        when(gitLabApiClientService.fetchMemberProjects("https://gitlab.com", TOKEN)).thenReturn(Flux.just(project(11, "group/other")));
+
+        DiscoverResponse found = controller.discover(new DiscoverRequest(null, "https://gitlab.com/group/secret/-/tree/main", TOKEN, null), asManager());
+
+        assertEquals(DiscoverStatus.REPOSITORY_NOT_FOUND, found.status());
+    }
+
+    @Test
+    void aRejectedTokenIsReported() {
+        when(gitLabApiClientService.fetchMemberProjects(anyString(), anyString()))
+                .thenReturn(Flux.error(WebClientResponseException.create(401, "Unauthorized", null, null, null)));
+
+        DiscoverResponse found = controller.discover(new DiscoverRequest(CodeRepo.RepoType.GITLAB, "https://git.example.com", "bad", null), asAdmin());
+
+        assertEquals(DiscoverStatus.TOKEN_REJECTED, found.status());
+        assertEquals("https://git.example.com", found.instanceUrl());
+    }
+
+    @Test
+    void anUnknownHostAsksForTheProvider() {
+        DiscoverResponse found = controller.discover(new DiscoverRequest(null, "https://git.example.com/a/b", TOKEN, null), asAdmin());
+
+        assertEquals(DiscoverStatus.PROVIDER_UNKNOWN, found.status());
+        assertEquals(DiscoverStatus.INVALID_URL,
+                controller.discover(new DiscoverRequest(null, "ftp://example.com", TOKEN, null), asAdmin()).status());
+    }
+
+    @Test
+    void onlyManagersAddRepositoriesAndOnlyToTheirTeams() {
+        assertThrows(AccessDeniedException.class,
+                () -> controller.discover(new DiscoverRequest(null, "https://gitlab.com", TOKEN, null), asUser()));
+
+        ResponseStatusException otherTeam = assertThrows(ResponseStatusException.class,
+                () -> controller.importRepositories(request(OTHER_TEAM, item(21, "group/a")), asManager()));
+        assertEquals(HttpStatus.NOT_FOUND, otherTeam.getStatusCode());
+
+        assertThrows(AccessDeniedException.class, () -> controller.importRepositories(request(3L, item(21, "group/a")), asUser()));
+    }
+
+    @Test
+    void savedConnectionsAreForAdministratorsOnly() {
+        ResponseStatusException hidden = assertThrows(ResponseStatusException.class,
+                () -> controller.discover(new DiscoverRequest(null, null, null, 1L), asManager()));
+
+        assertEquals(HttpStatus.NOT_FOUND, hidden.getStatusCode());
+    }
+
+    @Test
+    void eachRepositoryGetsItsOwnResult() {
+        when(createCodeRepoService.createCodeRepo(any(CreateCodeRepoRequestDto.class), any())).thenAnswer(call -> {
+            CreateCodeRepoRequestDto dto = call.getArgument(0);
+            return switch (dto.getName()) {
+                case "group/created" -> Mono.fromRunnable(() -> jdbcTemplate.update("""
+                        INSERT INTO coderepo (name, repourl, access_token, team_id, default_branch_id, remote_id, sca_uuid, type)
+                        SELECT 'created', 'https://gitlab.com/group/created', access_token, ?, default_branch_id, 31, gen_random_uuid()::text, 'GITLAB'
+                          FROM coderepo WHERE id = 1
+                        """, dto.getTeam()));
+                case "group/existing" -> Mono.error(new RuntimeException("Failed to create code repo",
+                        new IllegalArgumentException("Repository already exists.")));
+                default -> Mono.error(new RuntimeException("Failed to fetch project info: HTTP 401 from https://gitlab.com"));
+            };
+        });
+
+        List<ImportResult> results = controller.importRepositories(request(MANAGERS_TEAM,
+                item(31, "group/created"), item(32, "group/existing"), item(33, "group/forbidden")), asManager());
+
+        assertEquals(List.of(ImportStatus.CREATED, ImportStatus.EXISTS, ImportStatus.FAILED), results.stream().map(ImportResult::status).toList());
+        Long created = results.get(0).repositoryId();
+        assertNotNull(created);
+        assertEquals(Criticality.HIGH, codeRepoRepository.findById(created).orElseThrow().getCriticality());
+        assertEquals(MANAGERS_TEAM, jdbcTemplate.queryForObject("SELECT team_id FROM coderepo WHERE id = ?", Long.class, created));
+        assertTrue(results.get(2).message().contains("token"));
+    }
+
+    @Test
+    void urlsAreReadPerProvider() {
+        assertEquals("group/sub/app", RepositoryImportService.repositoryPath(URI.create("https://gitlab.example.com/group/sub/app/-/merge_requests"), CodeRepo.RepoType.GITLAB));
+        assertNull(RepositoryImportService.repositoryPath(URI.create("https://gitlab.example.com/"), CodeRepo.RepoType.GITLAB));
+        assertEquals("owner/app", RepositoryImportService.repositoryPath(URI.create("https://github.com/owner/app/tree/main"), CodeRepo.RepoType.GITHUB));
+        assertEquals("KEY/app", RepositoryImportService.repositoryPath(URI.create("https://git.corp/bitbucket/projects/KEY/repos/app/browse"), CodeRepo.RepoType.BITBUCKET));
+        assertEquals("key/app", RepositoryImportService.repositoryPath(URI.create("https://git.corp/scm/key/app.git"), CodeRepo.RepoType.BITBUCKET));
+        assertEquals("https://git.corp/bitbucket", RepositoryImportService.instanceUrl(URI.create("https://git.corp/bitbucket/projects/KEY/repos/app"), CodeRepo.RepoType.BITBUCKET));
+        assertEquals("https://github.com", RepositoryImportService.instanceUrl(URI.create("https://api.github.com"), CodeRepo.RepoType.GITHUB));
+        assertEquals(CodeRepo.RepoType.BITBUCKET, RepositoryImportService.byHostName("bitbucket.org"));
+    }
+
+    @AfterEach
+    void logOut() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static Principal asAdmin() {
+        return logIn("admin", "ADMIN", "TEAM_MANAGER", "USER");
+    }
+
+    private static Principal asManager() {
+        return logIn("manager", "TEAM_MANAGER", "USER");
+    }
+
+    private static Principal asUser() {
+        return logIn("user", "USER");
+    }
+
+    private static Principal logIn(String name, String... authorities) {
+        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(name, "n/a",
+                Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList());
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        return authentication;
+    }
+
+    private static ImportRequest request(long teamId, ImportItem... items) {
+        return new ImportRequest(CodeRepo.RepoType.GITLAB, "https://gitlab.com", TOKEN, null, teamId, Criticality.HIGH, List.of(items));
+    }
+
+    private static ImportItem item(long remoteId, String path) {
+        return new ImportItem(remoteId, path, "https://gitlab.com/" + path);
+    }
+
+    private static ImportCodeRepoResponseDto project(int id, String path) {
+        ImportCodeRepoResponseDto project = new ImportCodeRepoResponseDto();
+        project.setId(id);
+        project.setPathWithNamespace(path);
+        project.setWebUrl("https://gitlab.com/" + path);
+        project.setDefaultBranch("main");
+        return project;
+    }
+}

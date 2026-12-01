@@ -59,7 +59,7 @@ class RepositoryListTest {
         assertEquals(Set.copyOf(jdbcTemplate.queryForList("SELECT id FROM coderepo", Long.class)), ids(list(admin)));
 
         ResponseStatusException outside = assertThrows(ResponseStatusException.class,
-                () -> controller.list(manager, List.of(TEAM_A), null, null, null, Sort.RISK, false, 0, 100));
+                () -> controller.list(manager, List.of(TEAM_A), null, null, null, null, Sort.RISK, false, 0, 100));
         assertEquals(HttpStatus.NOT_FOUND, outside.getStatusCode());
     }
 
@@ -95,12 +95,12 @@ class RepositoryListTest {
             """, TEAM_B_REPO);
         RepositoryPage all = list(manager);
 
-        RepositoryPage stale = controller.list(manager, null, null, null, List.of(Attention.STALE), Sort.RISK, false, 0, 100);
+        RepositoryPage stale = controller.list(manager, null, null, null, null, List.of(Attention.STALE), Sort.RISK, false, 0, 100);
         assertFalse(ids(stale).contains(TEAM_B_REPO), "Scanned today");
         assertEquals(all.attention().get("STALE"), stale.total());
         assertTrue(stale.items().stream().allMatch(row -> row.lastScan() == null || row.daysSinceLastScan() > 7));
 
-        RepositoryPage critical = controller.list(manager, null, null, null, List.of(Attention.CRITICAL), Sort.RISK, false, 0, 100);
+        RepositoryPage critical = controller.list(manager, null, null, null, null, List.of(Attention.CRITICAL), Sort.RISK, false, 0, 100);
         assertEquals(all.items().stream().filter(row -> row.critical() > 0).count(), critical.total());
         assertEquals(all.attention().get("CRITICAL"), critical.total());
     }
@@ -109,7 +109,7 @@ class RepositoryListTest {
     void searchMatchesNameUrlOrTeam() {
         String name = jdbcTemplate.queryForObject("SELECT name FROM coderepo WHERE id = ?", String.class, TEAM_B_REPO);
 
-        RepositoryPage found = controller.list(manager, null, null, name.toUpperCase(), null, Sort.NAME, true, 0, 100);
+        RepositoryPage found = controller.list(manager, null, null, null, name.toUpperCase(), null, Sort.NAME, true, 0, 100);
 
         assertTrue(ids(found).contains(TEAM_B_REPO));
         assertTrue(found.items().stream().allMatch(row -> row.name().toLowerCase().contains(name.toLowerCase())
@@ -128,11 +128,23 @@ class RepositoryListTest {
     }
 
     @Test
+    void idsNarrowTheListToTheRepositoriesAsked() {
+        Long own = reposOfTeams(2).iterator().next();
+
+        RepositoryPage asked = controller.list(manager, null, List.of(own), null, null, null, Sort.RISK, false, 0, 100);
+
+        assertEquals(Set.of(own), ids(asked));
+        ResponseStatusException foreign = assertThrows(ResponseStatusException.class,
+                () -> controller.list(manager, null, reposOfTeams(1).stream().toList(), null, null, null, Sort.RISK, false, 0, 100));
+        assertEquals(HttpStatus.NOT_FOUND, foreign.getStatusCode());
+    }
+
+    @Test
     void pagesHoldTheRequestedNumberOfRows() {
         long total = list(admin).total();
 
-        RepositoryPage first = controller.list(admin, null, null, null, null, Sort.NAME, true, 0, 2);
-        RepositoryPage second = controller.list(admin, null, null, null, null, Sort.NAME, true, 1, 2);
+        RepositoryPage first = controller.list(admin, null, null, null, null, null, Sort.NAME, true, 0, 2);
+        RepositoryPage second = controller.list(admin, null, null, null, null, null, Sort.NAME, true, 1, 2);
 
         assertEquals(total, first.total());
         assertEquals(Math.min(2, total), first.items().size());
@@ -140,7 +152,7 @@ class RepositoryListTest {
     }
 
     private RepositoryPage list(Principal principal) {
-        return controller.list(principal, null, null, null, null, Sort.RISK, false, 0, 100);
+        return controller.list(principal, null, null, null, null, null, Sort.RISK, false, 0, 100);
     }
 
     private static Set<Long> ids(RepositoryPage page) {

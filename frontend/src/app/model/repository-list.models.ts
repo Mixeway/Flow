@@ -42,6 +42,8 @@ export interface RepositoryPage {
 
 export interface RepositoryQuery {
   teamIds: number[];
+  /** Only these repositories, e.g. the ones just added. */
+  ids?: number[];
   criticalities: Criticality[];
   search: string;
   attention: RepositoryAttention[];
