@@ -55,7 +55,8 @@ class StatsBreakdownService {
             case SOURCE -> new String[]{"f.source", "f.source", "NULL", "NULL"};
             case SEVERITY -> new String[]{"f.severity", "f.severity", "NULL", "NULL"};
             case VULNERABILITY -> new String[]{"v.id", "v.name", "NULL", "NULL"};
-            case COMPONENT -> new String[]{"c.id", "c.groupid || ':' || c.name || '@' || c.version", "NULL", "NULL"};
+            // A component without a group is still named: a NULL group would make the whole label NULL.
+            case COMPONENT -> new String[]{"c.id", "COALESCE(NULLIF(c.groupid, '') || ':', '') || c.name || '@' || c.version", "NULL", "NULL"};
             case CWE -> new String[]{"vc.cwe_id", "'CWE-' || vc.cwe_id", "NULL", "o.category"};
             case OWASP -> new String[]{"COALESCE(oc.category, '" + NOT_MAPPED + "')", "COALESCE(oc.category, '" + NOT_MAPPED + "')", "NULL", "COALESCE(oc.category, '" + NOT_MAPPED + "')"};
         };

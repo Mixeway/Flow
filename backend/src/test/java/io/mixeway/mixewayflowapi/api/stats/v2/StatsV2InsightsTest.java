@@ -71,6 +71,25 @@ class StatsV2InsightsTest {
     private TeamRepository teamRepository;
 
     @Test
+    void aComponentWithoutAGroupIsStillNamed() {
+        jdbcTemplate.update("INSERT INTO component (groupid, name, version, inserted_date) VALUES (NULL, 'lodash', '4.17.20', now())");
+        long component = jdbcTemplate.queryForObject("SELECT max(id) FROM component", Long.class);
+        jdbcTemplate.update("INSERT INTO component (groupid, name, version, inserted_date) VALUES ('npm', 'left-pad', '1.0.0', now())");
+        long grouped = jdbcTemplate.queryForObject("SELECT max(id) FROM component", Long.class);
+        jdbcTemplate.update("UPDATE finding SET component_id = ?, source = 'SCA', status = 'NEW' WHERE id = (SELECT min(id) FROM finding WHERE coderepo_id = ?)",
+                component, TEAM_B_REPO);
+        jdbcTemplate.update("UPDATE finding SET component_id = ?, source = 'SCA', status = 'NEW' WHERE id = (SELECT max(id) FROM finding WHERE coderepo_id = ?)",
+                grouped, TEAM_B_REPO);
+
+        List<BreakdownRow> components = controller.breakdown(manager, period(), Dimension.COMPONENT, Sort.OPEN, 50);
+
+        assertEquals("lodash@4.17.20", components.stream().filter(row -> row.key().equals(String.valueOf(component)))
+                .findFirst().orElseThrow().label());
+        assertEquals("npm:left-pad@1.0.0", components.stream().filter(row -> row.key().equals(String.valueOf(grouped)))
+                .findFirst().orElseThrow().label());
+    }
+
+    @Test
     void cweRankingCountsTheFindingsOfEachWeakness() {
         long vulnerabilityId = openVulnerabilityOf(TEAM_B_REPO);
         getOrCreateVulnerabilityService.recordCwes(vulnerabilityRepository.findById(vulnerabilityId).orElseThrow(), List.of("CWE-79", "cwe-89: SQL Injection"));

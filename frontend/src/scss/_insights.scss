@@ -1725,3 +1725,69 @@
     padding: 0.6rem 0.25rem;
   }
 }
+
+// ─── Rankings by risk: dashboard teams and subscriptions, vulnerabilities and components pages ───
+.insights-ui.risk-inventory {
+  .inventory-note {
+    margin-left: auto;
+  }
+
+  .findings-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 0.25rem 0;
+  }
+}
+
+.stats-page.inventory-page {
+  padding: 0.5rem 0 2rem;
+}
+
+.insights-ui.providers-tab {
+  .link-button.inline {
+    font-weight: 600;
+    color: var(--cui-primary);
+  }
+}
+
+.insights-ui.vulnerability-details {
+  font-size: 0.9rem;
+
+  .vulnerability-counts {
+    margin-bottom: 1rem;
+    color: var(--cui-secondary-color);
+
+    strong {
+      color: var(--cui-body-color);
+      font-size: 1.1rem;
+    }
+
+    .exploit,
+    .breached {
+      font-weight: 600;
+      color: var(--stats-bad);
+    }
+  }
+
+  section + section {
+    margin-top: 1rem;
+  }
+
+  .section-title {
+    margin: 0 0 0.4rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--cui-secondary-color);
+  }
+
+  markdown {
+    h1, h2, h3, h4 {
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin: 0.5rem 0 0.25rem;
+    }
+  }
+}

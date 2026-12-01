@@ -9,7 +9,6 @@ import {
     Output, EventEmitter
 } from '@angular/core';
 import {FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators} from '@angular/forms';
-import {NgxDatatableModule} from '@swimlane/ngx-datatable';
 import {
     AvatarComponent,
     ButtonDirective,
@@ -37,24 +36,11 @@ import {Router, RouterLink} from "@angular/router";
 import {AuthService} from "../../service/AuthService";
 import {DashboardService} from "../../service/DashboardService";
 import {TeamService} from "../../service/TeamService";
-import {CloudService} from "../../service/CloudService";
 import {AppConfigService} from "../../service/AppConfigService";
 import {RepositoryKpiStripComponent} from "./components/repository-kpi-strip.component";
 import {RepositoryListComponent} from "./components/repository-list.component";
 import {AddRepositoriesWizardComponent} from "./components/add-repositories-wizard.component";
-
-interface CodeRepo {
-    id: number;
-    target: string;
-    repo_url: string;
-    team: string;
-    sast: string;
-    iac: string;
-    secrets: string;
-    sca: string;
-    dast: string;
-    gitlab: string;
-}
+import {RiskInventoryComponent} from "../shared/risk-inventory/risk-inventory.component";
 
 interface SimpleUser {
     id: number
@@ -72,14 +58,6 @@ interface TeamDto {
     name: string;
 }
 
-interface CloudSubscription {
-    id: number;
-    name: string;
-    team: string;
-    externalProjectName: string;
-    scanStatus: string;
-}
-
 @Component({
     templateUrl: 'dashboard.component.html',
     styleUrls: ['dashboard.component.scss'],
@@ -88,36 +66,27 @@ interface CloudSubscription {
         CardComponent, CardBodyComponent,
         RowComponent, ColComponent, ButtonDirective, IconDirective, ReactiveFormsModule,
         CardHeaderComponent,
-        NgxDatatableModule, ModalComponent, ModalHeaderComponent, ModalBodyComponent,
+        ModalComponent, ModalHeaderComponent, ModalBodyComponent,
         ModalFooterComponent, InputGroupComponent, InputGroupTextDirective,
         FormControlDirective, NgIf, FormSelectDirective, FormDirective, RowDirective,
         ModalTitleDirective, SpinnerComponent, TooltipDirective, NgForOf, ToasterComponent,
         ToastComponent, ToastHeaderComponent, ToastBodyComponent, TabDirective, TabsComponent,
         TabsListComponent, TabsContentComponent, TabPanelComponent, NgClass, RouterLink, DatePipe,
-        RepositoryKpiStripComponent, RepositoryListComponent, AddRepositoriesWizardComponent
+        RepositoryKpiStripComponent, RepositoryListComponent, AddRepositoriesWizardComponent,
+        RiskInventoryComponent
     ]
 })
 export class DashboardComponent implements OnInit {
     private static readonly SEARCH_DEBOUNCE_MS = 300;
 
-    @ViewChild('actionsTemplate', {static: true}) actionsTemplate!: TemplateRef<any>;
     newTeamForm: FormGroup;
     isLoading = false;
     repoUrl: string = "";
     accessToken: string = "";
-    teams: Team[] = [];
     teamsForSelect: Team[] = [];
     private allTeams: Team[] = [];
     private teamsLoaded = false;
     private teamsLoading = false;
-    private reposForTeams: CodeRepo[] = [];
-    private reposForTeamsLoaded = false;
-    private reposForTeamsLoading = false;
-    private cloudSubscriptionsLoaded = false;
-    private cloudSubscriptionsLoading = false;
-    private cloudRowsForTeams: CloudSubscription[] = [];
-    private cloudRowsForTeamsLoaded = false;
-    private cloudRowsForTeamsLoading = false;
     private repositoryProvidersLoaded = false;
     private repositoryProvidersLoading = false;
     activeTab = 0;
@@ -128,13 +97,6 @@ export class DashboardComponent implements OnInit {
     isAdmin = false;
     isTeamManager = false;
     providerRows: any[] = [];
-    providerColumns: any[] = [
-        { prop: 'providerType', name: 'Provider' },
-        { prop: 'apiUrl', name: 'API URL' },
-        { prop: 'defaultTeamName', name: 'Default Team' },
-        { prop: 'lastSyncDate', name: 'Last Sync' },
-        { prop: 'syncedRepoCount', name: 'Synced Repositories' }
-    ];
     selectedRepos: any[] = [];
     /** Changes whenever repositories were added or changed, so the list and its numbers load again. */
     repoListVersion = 0;
@@ -145,32 +107,16 @@ export class DashboardComponent implements OnInit {
     visibleChangeTokenModal = false;
     changeTokenForm: FormGroup;
 
-
-
-
-    cloudRows: CloudSubscription[] = [];
-    cloudTotalCount = 0;
-    cloudPageSize = 10;
-    cloudCurrentPage = 0;
-    cloudSearchTerm = '';
-    cloudLoading = false;
-    cloudColumns: any[] = [];
-
-    teamsColumns: any[] = [];
-    teamsTotalCount = 0;
-    teamsPageSize = 10;
-    teamsCurrentPage = 0;
-    teamsSearchTerm = '';
-    teamsTableLoading = false;
+    /** Tabs other than the repositories load their data the first time they are opened. */
+    visitedTabs = new Set<number>([0]);
+    /** Changes when a team was created, so the teams ranking loads again. */
+    teamsVersion = 0;
     providerSearchTerm = '';
-    private cloudSearchDebounceTimer?: ReturnType<typeof setTimeout>;
-    private teamsSearchDebounceTimer?: ReturnType<typeof setTimeout>;
     private providerSearchDebounceTimer?: ReturnType<typeof setTimeout>;
 
     readonly #destroyRef: DestroyRef = inject(DestroyRef);
     readonly #document: Document = inject(DOCUMENT);
     readonly #renderer: Renderer2 = inject(Renderer2);
-
 
     constructor(
         public iconSet: IconSetService,
@@ -179,7 +125,6 @@ export class DashboardComponent implements OnInit {
         private authService: AuthService,
         private dashboardService: DashboardService,
         private teamService: TeamService,
-        private cloudService: CloudService,
         private appInfoService: AppConfigService
     ) {
         // iconSet singleton
@@ -195,18 +140,11 @@ export class DashboardComponent implements OnInit {
             accessToken: ['', Validators.required]
         });
         this.#destroyRef.onDestroy(() => {
-            if (this.cloudSearchDebounceTimer) {
-                clearTimeout(this.cloudSearchDebounceTimer);
-            }
-            if (this.teamsSearchDebounceTimer) {
-                clearTimeout(this.teamsSearchDebounceTimer);
-            }
             if (this.providerSearchDebounceTimer) {
                 clearTimeout(this.providerSearchDebounceTimer);
             }
         });
     }
-
 
     openChangeTeamModal() {
         this.ensureTeamsLoaded();
@@ -282,7 +220,6 @@ export class DashboardComponent implements OnInit {
         });
     }
 
-
     ngOnInit(): void {
         let userRole = localStorage.getItem('userRole');
         this.role = userRole;
@@ -301,8 +238,6 @@ export class DashboardComponent implements OnInit {
                 this.router.navigate(['/login']);
             }
         });
-        this.initCloudColumns();
-        this.initTeamsColumns();
         this.loadAppInfo();
     }
 
@@ -349,74 +284,6 @@ export class DashboardComponent implements OnInit {
         });
     }
 
-    loadCloudSubscriptions(page = 0) {
-        this.ensureCloudSubscriptionsLoaded(true, page);
-    }
-
-    ensureCloudSubscriptionsLoaded(forceReload = false, page = 0) {
-        if (this.cloudSubscriptionsLoading) {
-            return;
-        }
-        if (this.cloudSubscriptionsLoaded && !forceReload) {
-            return;
-        }
-        this.cloudSubscriptionsLoading = true;
-        this.cloudLoading = true;
-        this.cloudService.getCloudSubscriptionsPaged(page, this.cloudPageSize, this.cloudSearchTerm).subscribe({
-            next: (response) => {
-                this.cloudRows = response.content ?? [];
-                this.cloudTotalCount = response.totalElements ?? this.cloudRows.length;
-                this.cloudCurrentPage = response.number ?? page;
-                this.cloudTemp = [...this.cloudRows];
-                this.cloudSubscriptionsLoaded = true;
-                this.cloudSubscriptionsLoading = false;
-                this.cloudLoading = false;
-                if (this.teamsLoaded && this.reposForTeamsLoaded && this.cloudRowsForTeamsLoaded) {
-                    this.rebuildTeamsWithStatuses();
-                }
-            },
-            error: (error) => {
-                // Handle error
-                console.error('Error loading cloud subscriptions:', error);
-                this.cloudSubscriptionsLoading = false;
-                this.cloudLoading = false;
-            }
-        });
-    }
-
-    onCloudPage(event: { offset: number }) {
-        const requestedPage = event?.offset ?? 0;
-        if (requestedPage === this.cloudCurrentPage) {
-            return;
-        }
-        this.loadCloudSubscriptions(requestedPage);
-    }
-
-    ensureCloudSubscriptionsForTeamsLoaded(forceReload = false) {
-        if (this.cloudRowsForTeamsLoading) {
-            return;
-        }
-        if (this.cloudRowsForTeamsLoaded && !forceReload) {
-            return;
-        }
-
-        this.cloudRowsForTeamsLoading = true;
-        this.cloudService.getCloudSubscriptions().subscribe({
-            next: (response) => {
-                this.cloudRowsForTeams = response ?? [];
-                this.cloudRowsForTeamsLoaded = true;
-                this.cloudRowsForTeamsLoading = false;
-                if (this.teamsLoaded && this.reposForTeamsLoaded) {
-                    this.rebuildTeamsWithStatuses();
-                }
-            },
-            error: (error) => {
-                console.error('Error loading full cloud subscriptions for team stats:', error);
-                this.cloudRowsForTeamsLoading = false;
-            }
-        });
-    }
-
     /**
      * Load additional dashboard metrics (teams count, scan counts, etc.)
      */
@@ -438,9 +305,6 @@ export class DashboardComponent implements OnInit {
                 this.allTeams = response ?? [];
                 this.teamsForSelect = [...this.allTeams];
                 this.teamsLoaded = true;
-                if (this.activeTab === 2 && this.reposForTeamsLoaded && this.cloudRowsForTeamsLoaded) {
-                    this.rebuildTeamsWithStatuses();
-                }
                 this.teamsLoading = false;
             },
             error: (error: any) => {
@@ -450,187 +314,16 @@ export class DashboardComponent implements OnInit {
         });
     }
 
-    loadTeamsPage(page = 0) {
-        this.teamsTableLoading = true;
-        this.teamService.getPaged(page, this.teamsPageSize, this.teamsSearchTerm).subscribe({
-            next: (response) => {
-                this.teams = response.content ?? [];
-                this.teamsTotalCount = response.totalElements ?? this.teams.length;
-                this.teamsCurrentPage = response.number ?? page;
-
-                if (this.reposForTeamsLoaded && this.cloudRowsForTeamsLoaded) {
-                    this.rebuildTeamsWithStatuses();
-                } else {
-                    this.teamsTemp = [...this.teams];
-                }
-
-                this.teamsTableLoading = false;
-            },
-            error: (error) => {
-                console.error('Error loading paged teams:', error);
-                this.teamsTableLoading = false;
-            }
-        });
-    }
-
-    onTeamsPage(event: { offset: number }) {
-        const requestedPage = event?.offset ?? 0;
-        if (requestedPage === this.teamsCurrentPage) {
-            return;
-        }
-        this.loadTeamsPage(requestedPage);
-    }
-
-    ensureReposForTeamsLoaded(forceReload = false) {
-        if (this.reposForTeamsLoading) {
-            return;
-        }
-        if (this.reposForTeamsLoaded && !forceReload) {
-            return;
-        }
-
-        this.reposForTeamsLoading = true;
-        this.dashboardService.getRepos().subscribe({
-            next: (response) => {
-                this.reposForTeams = response ?? [];
-                this.reposForTeamsLoaded = true;
-                if (this.teamsLoaded) {
-                    this.rebuildTeamsWithStatuses();
-                }
-                this.reposForTeamsLoading = false;
-            },
-            error: (error) => {
-                console.error('Error loading full code repos for team stats:', error);
-                this.reposForTeamsLoading = false;
-            }
-        });
-    }
-
-    rebuildTeamsWithStatuses() {
-        if (!this.teams.length) {
-            return;
-        }
-
-        const currentPageTeams = [...this.teams];
-        this.teams = currentPageTeams.map((team: Team) => {
-            const teamRepos = this.reposForTeams.filter((repo: CodeRepo) => repo.team.toLowerCase() === team.name.toLowerCase());
-            const {sast, sca, iac, secrets, gitlab} = this.getRepoScanStatus(teamRepos);
-
-            const teamCloudSubscriptions = this.cloudRowsForTeams.filter((cloudSubscription: CloudSubscription) => cloudSubscription.team.toLowerCase() === team.name.toLowerCase());
-            const {cloudScan} = this.getCloudScanStatus(teamCloudSubscriptions);
-
-            return {
-                ...team,
-                sastStatus: sast,
-                scaStatus: sca,
-                iacStatus: iac,
-                secretsStatus: secrets,
-                gitlabStatus: gitlab,
-                cloudScanStatus: cloudScan
-            };
-        });
-        this.teamsTemp = [...this.teams];
-    }
-
     onTabSelected(tabIndex: number) {
         this.activeTab = tabIndex;
-        if (tabIndex === 1) {
-            this.ensureCloudSubscriptionsLoaded();
-        }
-        if (tabIndex === 2) {
-            this.ensureTeamsLoaded();
-            this.loadTeamsPage(this.teamsCurrentPage);
-            this.ensureReposForTeamsLoaded();
-            this.ensureCloudSubscriptionsForTeamsLoaded();
-        }
+        this.visitedTabs.add(tabIndex);
         if (tabIndex === 3) {
             this.ensureRepositoryProvidersLoaded();
         }
     }
 
-    isCloudTabLoading(): boolean {
-        return this.cloudLoading;
-    }
-
-    isTeamsTabLoading(): boolean {
-        return this.teamsLoading || this.teamsTableLoading || this.reposForTeamsLoading || this.cloudRowsForTeamsLoading;
-    }
-
     isProvidersTabLoading(): boolean {
         return this.repositoryProvidersLoading;
-    }
-
-    getRepoScanStatus(repos: CodeRepo[]): { sast: string, sca: string, iac: string, secrets: string, dast: string, gitlab:string } {
-        const getStatus = (scanType: 'sast' | 'iac' | 'secrets' | 'sca' | 'dast' | 'gitlab'): string => {
-            const statuses = repos.map(repo => repo[scanType]);
-            if (statuses.includes('DANGER')) {
-                return 'DANGER';
-            } else if (statuses.includes('WARNING')) {
-                return 'WARNING';
-            } else if (statuses.every(status => status === 'NOT_PERFORMED')) {
-                return 'NOT_PERFORMED';
-            } else if (statuses.includes('SUCCESS')) {
-                return 'SUCCESS';
-            }
-            return 'UNKNOWN'; // Default return value for unexpected cases
-        };
-
-        return {
-            sast: getStatus('sast'),
-            sca: getStatus('sca'),
-            iac: getStatus('iac'),
-            secrets: getStatus('secrets'),
-            dast: getStatus('dast'),
-            gitlab: getStatus('gitlab')
-        };
-    }
-
-    getCloudScanStatus(cloudSubscriptions: CloudSubscription[]): { cloudScan: string } {
-        const statuses = cloudSubscriptions.map(subscription => subscription.scanStatus);
-
-        if (statuses.includes('DANGER')) {
-            return { cloudScan: 'DANGER' };
-        } else if (statuses.includes('WARNING')) {
-            return { cloudScan: 'WARNING' };
-        } else if (statuses.every(status => status === 'NOT_PERFORMED')) {
-            return { cloudScan: 'NOT_PERFORMED' };
-        } else if (statuses.includes('SUCCESS')) {
-            return { cloudScan: 'SUCCESS' };
-        }
-
-        return { cloudScan: 'UNKNOWN' };
-    }
-
-    initCloudColumns(): void {
-        this.cloudColumns = [
-            {name: 'Actions', cellTemplate: this.actionsTemplate},
-            {prop: 'cloudSubscription', name: 'Cloud Subscription'},
-            {prop: 'team', name: 'Team'},
-            {prop: 'externalProjectName', name: 'External Project Name'},
-            {prop: 'risk', name: 'Risk'}
-        ];
-    }
-
-    initTeamsColumns(): void {
-        this.teamsColumns = [
-            {name: 'Actions', cellTemplate: this.actionsTemplate},
-            {prop: 'name', name: 'Name'},
-            {prop: 'remoteIdentifier', name: 'Remote Identifier'},
-            {prop: 'risk', name: 'Risk'}
-        ];
-    }
-
-    cloudTemp = [...this.cloudRows]
-    teamsTemp = [...this.teams]
-
-    updateCloudFilter(event: any) {
-        this.cloudSearchTerm = (event.target.value || '').trim();
-        this.runDebouncedSearch('cloud');
-    }
-
-    updateTeamsFilter(event: any) {
-        this.teamsSearchTerm = (event.target.value || '').trim();
-        this.runDebouncedSearch('teams');
     }
 
     updateProviderFilter(event: any) {
@@ -638,54 +331,24 @@ export class DashboardComponent implements OnInit {
         this.runDebouncedSearch('provider');
     }
 
-    private runDebouncedSearch(target: 'cloud' | 'teams' | 'provider'): void {
-        const execute = () => {
-            if (target === 'cloud') {
-                this.loadCloudSubscriptions(0);
-                return;
-            }
-            if (target === 'teams') {
-                this.loadTeamsPage(0);
-                return;
-            }
-            this.ensureRepositoryProvidersLoaded(true);
-        };
-
-        let timerRef: ReturnType<typeof setTimeout> | undefined;
-        if (target === 'cloud') {
-            timerRef = this.cloudSearchDebounceTimer;
-        } else if (target === 'teams') {
-            timerRef = this.teamsSearchDebounceTimer;
-        } else {
-            timerRef = this.providerSearchDebounceTimer;
+    private runDebouncedSearch(target: 'provider'): void {
+        if (this.providerSearchDebounceTimer) {
+            clearTimeout(this.providerSearchDebounceTimer);
         }
-
-        if (timerRef) {
-            clearTimeout(timerRef);
-        }
-
-        const nextTimer = setTimeout(execute, DashboardComponent.SEARCH_DEBOUNCE_MS);
-        if (target === 'cloud') {
-            this.cloudSearchDebounceTimer = nextTimer;
-        } else if (target === 'teams') {
-            this.teamsSearchDebounceTimer = nextTimer;
-        } else {
-            this.providerSearchDebounceTimer = nextTimer;
-        }
+        this.providerSearchDebounceTimer = setTimeout(() => this.ensureRepositoryProvidersLoaded(true),
+            DashboardComponent.SEARCH_DEBOUNCE_MS);
     }
 
-    click(row: any) {
-        this.router.navigate(['/show-repo/' + row.id]);
-        // alert(JSON.stringify(row));
-        // Handle the click event, e.g., navigate or perform actions based on row data
+    openTeam(teamId: string) {
+        this.router.navigate(['/show-team', teamId]);
     }
 
-    cloudClick(row: any) {
-        this.router.navigate(['/show-cloud-subscription/' + row.id]);
+    openCloudSubscription(subscriptionId: string) {
+        this.router.navigate(['/show-cloud-subscription', subscriptionId]);
     }
 
-    teamClick(row: any) {
-        this.router.navigate(['/show-team/' + row.id]);
+    providerLabel(type: string): string {
+        return ({ GITLAB: 'GitLab', GITHUB: 'GitHub', GITEA: 'Gitea', BITBUCKET: 'Bitbucket' } as Record<string, string>)[type] ?? type;
     }
 
     public visibleNewTeam = false;
@@ -730,9 +393,7 @@ export class DashboardComponent implements OnInit {
                     this.toastMessage = "Team created Successfully"
                     this.toggleToast();
                     this.loadTeams();
-                    if (this.activeTab === 2) {
-                        this.loadTeamsPage(this.teamsCurrentPage);
-                    }
+                    this.teamsVersion++;
                 },
                 error: (error) => {
                     this.toastStatus = "danger"
@@ -750,30 +411,4 @@ export class DashboardComponent implements OnInit {
         this.toastMessage = message;
         this.toggleToast();
     }
-
-    /**
-     * Determines the overall risk status by finding the highest severity among all scans.
-     * The order of severity is DANGER > RUNNING > WARNING > SUCCESS > NOT_PERFORMED.
-     * @param row The repository data row.
-     * @returns The highest severity status string.
-     */
-
-    /**
-     * Returns the appropriate CSS class for the overall risk indicator's color.
-     * @param row The repository data row.
-     * @returns A string with the text color class (e.g., 'text-danger').
-     */
-
-    /**
-     * Returns the CoreUI icon name based on the overall risk status.
-     * @param row The repository data row.
-     * @returns A string with the icon name (e.g., 'cil-shield-alt').
-     */
-
-    /**
-     * Returns the appropriate CSS class for a scan block's background color.
-     * @param status The status string of a single scan (e.g., 'DANGER').
-     * @returns A string with the status class (e.g., 'status-danger').
-     */
-
 }

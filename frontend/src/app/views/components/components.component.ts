@@ -1,117 +1,54 @@
-import {Component, OnInit} from '@angular/core';
-import {
-  ButtonDirective,
-  CardBodyComponent,
-  CardComponent,
-  CardHeaderComponent,
-  ColComponent,
-  InputGroupComponent, InputGroupTextDirective, ListGroupDirective, ListGroupItemDirective,
-  RowComponent
-} from "@coreui/angular";
-import {Router} from "@angular/router";
-import {AuthService} from "../../service/AuthService";
-import {ComponentsService} from "../../service/ComponentsService";
-import {IconDirective, IconSetService} from "@coreui/icons-angular";
-import {brandSet, freeSet} from "@coreui/icons";
-import {NgxDatatableModule} from "@swimlane/ngx-datatable";
-import {NgForOf, NgIf} from "@angular/common";
+import { Component, OnInit } from '@angular/core';
+import { Router } from '@angular/router';
+import { AuthService } from '../../service/AuthService';
+import { ComponentsService } from '../../service/ComponentsService';
+import { InventoryEntry, RiskInventoryComponent } from '../shared/risk-inventory/risk-inventory.component';
 
+/**
+ * The open-source components of the repositories the user can access: the ones with open vulnerabilities first,
+ * riskiest on top, then the rest of the inventory. A component opens its findings, which one upgrade fixes together.
+ */
 @Component({
   selector: 'app-components',
   standalone: true,
-  imports: [
-    RowComponent,
-    CardComponent,
-    CardHeaderComponent,
-    CardBodyComponent,
-    ColComponent,
-    IconDirective,
-    InputGroupComponent,
-    InputGroupTextDirective,
-    NgxDatatableModule,
-    NgIf,
-    ButtonDirective,
-    ListGroupDirective,
-    ListGroupItemDirective,
-    NgForOf
-  ],
-  templateUrl: './components.component.html',
-  styleUrl: './components.component.scss'
+  imports: [RiskInventoryComponent],
+  template: `
+    <div class="stats-page inventory-page">
+      <header class="stats-header">
+        <div>
+          <h1>Components</h1>
+          <p class="stats-subtitle">Open-source libraries found by the SCA scans of the repositories you can access.
+            Click a component to see its open findings.</p>
+        </div>
+      </header>
+      <section class="stats-card">
+        <app-risk-inventory dimension="COMPONENT" [sources]="['SCA']" nameLabel="Component" plural="components"
+                            [entries]="entries" searchPlaceholder="Search package or version, e.g. log4j"></app-risk-inventory>
+      </section>
+    </div>
+  `
 })
-export class ComponentsComponent implements OnInit{
-  components: any;
-  filteredComponents: any[] = [];  // Filtered data
+export class ComponentsComponent implements OnInit {
+  /** Every component in scope, so the ones without vulnerabilities are listed too; null until loaded. */
+  entries: InventoryEntry[] | null = null;
 
-  filters: { [key: string]: string } = {
-    component: '',
-    vulnerabilities: '',
-    repos: ''
-  };
-  constructor(private router: Router, public iconSet: IconSetService,
-              private authService: AuthService, private componentsService: ComponentsService) {
-    iconSet.icons = { ...freeSet, ...iconSet, ...brandSet };
-
-  }
+  constructor(private router: Router, private authService: AuthService, private componentsService: ComponentsService) {}
 
   ngOnInit(): void {
-    this.authService.hc().subscribe({
-      next: () => {
-        // Health check passed, proceed with loading the dashboard
-      },
-      error: () => {
-        // Health check failed, redirect to login
-        this.router.navigate(['/login']);
-      }
-
-    });
-    this.loadComponents();
-  }
-
-  private loadComponents() {
+    this.authService.hc().subscribe({ error: () => this.router.navigate(['/login']) });
     this.componentsService.getComponents().subscribe({
-      next: (response) => {
-        this.components = response;
-        this.filteredComponents = [...this.components];
+      next: (rows: any[]) => {
+        const seen = new Set<string>();
+        this.entries = (rows ?? []).map(row => row?.component ?? row).filter(component => component?.id != null)
+          .map(component => ({
+            key: String(component.id),
+            // The statistics label a component the same way, so the two lists merge on it.
+            label: `${component.groupId ?? component.groupid ? (component.groupId ?? component.groupid) + ':' : ''}${component.name}@${component.version}`
+          }))
+          .filter(entry => !seen.has(entry.key) && !!seen.add(entry.key))
+          .sort((a, b) => a.label.localeCompare(b.label));
       },
-    });
-  }
-  updateFilterComponent(event: any) {
-    const val = event.target.value.toLowerCase();
-    this.filters['component'] = val;
-    this.applyFilters();
-  }
-
-  updateFilterVulnerabilities(event: any) {
-    const val = event.target.value.toLowerCase();
-    this.filters['vulnerabilities'] = val;
-    this.applyFilters();
-  }
-
-  updateFilterRepos(event: any) {
-    const val = event.target.value.toLowerCase();
-    this.filters['repos'] = val;
-    this.applyFilters();
-  }
-
-  clearFilter(filterKey: string) {
-    this.filters[filterKey] = '';
-    this.applyFilters();
-  }
-
-  applyFilters() {
-    this.filteredComponents = this.components.filter((comp: { component: { name: string; groupid: string; version: string; }; vulnerabilities: string[]; affectedReposUrl: string[]; }) => {
-      const matchesComponent = !this.filters['component'] ||
-          comp.component.name.toLowerCase().includes(this.filters['component']) ||
-          (comp.component.groupid?.toLowerCase().includes(this.filters['component']) || '') ||
-          comp.component.version.toLowerCase().includes(this.filters['component']);
-
-      const matchesVulnerabilities = !this.filters['vulnerabilities'] ||
-          (comp.vulnerabilities && comp.vulnerabilities.some((vul: string) => vul.toLowerCase().includes(this.filters['vulnerabilities'])));
-
-      const matchesRepos = !this.filters['repos'] ||
-          (comp.affectedReposUrl && comp.affectedReposUrl.some((repo: string) => repo.toLowerCase().includes(this.filters['repos'])));
-
-      return matchesComponent && matchesVulnerabilities && matchesRepos;
+      error: () => this.entries = null
     });
   }
 }

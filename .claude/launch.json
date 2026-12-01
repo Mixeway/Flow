@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frontend-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "frontend", "start", "--", "--port", "4300", "--proxy-config", "/private/tmp/claude-501/-Users-grzegorzsiewruk-IdeaProjects-Flow/b2097853-2d98-42d4-8036-a404202aa94e/scratchpad/proxy-preview.json"],
+      "port": 4300
+    }
+  ]
+}
