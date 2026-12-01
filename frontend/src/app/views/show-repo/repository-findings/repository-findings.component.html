@@ -1,0 +1,154 @@
+<div class="insights-ui findings-list">
+  <div class="findings-filters" role="group" aria-label="Filter findings">
+    <select class="filter-input branch-input" aria-label="Branch" [ngModel]="currentBranchId" (ngModelChange)="onBranchSelect($event)">
+      <option *ngFor="let branch of branches" [ngValue]="branch.id">{{ branch.name }}{{ branch.isDefault ? ' (default)' : '' }}</option>
+    </select>
+    <input #searchBox type="search" class="filter-input findings-search" placeholder="Search name, file, CWE or ticket   /"
+           aria-label="Search findings" [ngModel]="state.search" (ngModelChange)="searchChanged($event)">
+    <select class="filter-input small" aria-label="Scanner" [ngModel]="state.source" (ngModelChange)="update({ source: $event })">
+      <option value="">All scanners</option>
+      <option *ngFor="let source of sources" [value]="source.key">{{ source.label }}</option>
+    </select>
+    <select class="filter-input small" aria-label="Status" [ngModel]="state.status" (ngModelChange)="update({ status: $event })">
+      <option value="OPEN">Open</option>
+      <option value="NEW">New</option>
+      <option value="EXISTING">Seen before</option>
+      <option value="SUPRESSED">Suppressed</option>
+      <option value="REMOVED">Fixed</option>
+      <option value="ALL">Any status</option>
+    </select>
+    <div class="chip-group" role="group" aria-label="Severity">
+      <button type="button" class="chip severity-chip" *ngFor="let severity of severities"
+              [class.active]="state.severities.includes(severity)" [attr.aria-pressed]="state.severities.includes(severity)"
+              (click)="toggleSeverity(severity)">
+        <span class="severity-tag" [ngClass]="'severity-' + severity.toLowerCase()">{{ severityLabel(severity) }}</span>
+        <span class="chip-count">{{ severityCounts[severity] || 0 }}</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="attention-row findings-quick" role="group" aria-label="Quick filters">
+    <span class="filter-label">Show only</span>
+    <button type="button" class="attention-chip" *ngFor="let quick of quickFilters" [title]="quick.title"
+            [class.active]="state.quick.includes(quick.key)" [attr.aria-pressed]="state.quick.includes(quick.key)"
+            (click)="toggleQuick(quick.key)">
+      {{ quick.label }} <span class="attention-count">{{ quickCounts[quick.key] }}</span>
+    </button>
+    <button type="button" class="filter-reset" *ngIf="filtered" (click)="clearFilters()">Clear filters</button>
+
+    <span class="findings-view">
+      <span class="filter-label">Group</span>
+      <span class="segmented-control" role="group" aria-label="Group by">
+        <button type="button" [class.active]="state.group === 'rule'" [attr.aria-pressed]="state.group === 'rule'"
+                title="One row per rule; for dependencies, one per package" (click)="update({ group: 'rule' })">Rule</button>
+        <button type="button" [class.active]="state.group === 'file'" [attr.aria-pressed]="state.group === 'file'"
+                title="One row per file; for dependencies, one per package" (click)="update({ group: 'file' })">File</button>
+        <button type="button" [class.active]="state.group === 'none'" [attr.aria-pressed]="state.group === 'none'"
+                (click)="update({ group: 'none' })">None</button>
+      </span>
+      <label class="filter-label" for="findingsSort">Sort</label>
+      <select id="findingsSort" class="filter-input small" [ngModel]="state.sort" (ngModelChange)="update({ sort: $event })">
+        <option value="priority">Priority</option>
+        <option value="severity">Severity</option>
+        <option value="sla">SLA due</option>
+        <option value="newest">Newest</option>
+      </select>
+      <button type="button" class="view-toggle" [disabled]="!rows.length" (click)="export(false)" title="Download the listed findings as Excel">
+        Export</button>
+    </span>
+  </div>
+
+  <div class="selection-bar" *ngIf="selected.size" role="region" aria-label="Selected findings">
+    <span class="strong">{{ selected.size }} selected</span>
+    <button type="button" class="view-toggle" (click)="suppressSelected()" title="Suppress as false positive on every branch">
+      Suppress</button>
+    <button type="button" class="view-toggle" *ngIf="jiraEnabled" (click)="ticketSelected()">Create JIRA tickets</button>
+    <button type="button" class="view-toggle" (click)="export(true)">Export</button>
+    <button type="button" class="filter-reset" (click)="selected.clear()">Clear selection</button>
+  </div>
+
+  <div class="stats-error" *ngIf="error">{{ error }}</div>
+
+  <div class="table-scroll" [class.refreshing]="loading && findings.length">
+    <table class="stats-table findings-table">
+      <thead>
+      <tr>
+        <th class="check-col">
+          <input type="checkbox" aria-label="Select every finding listed" [checked]="allVisibleSelected" (change)="toggleAllVisible()">
+        </th>
+        <th class="num" title="Severity weight × 2 when exploitable × 1.5 when past SLA × repository criticality">Priority</th>
+        <th>Finding</th>
+        <th>Why it matters</th>
+        <th>SLA</th>
+        <th>Found</th>
+        <th *ngIf="jiraEnabled">Ticket</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr *ngFor="let row of visibleRows; let i = index; trackBy: trackRow" class="finding-row" [attr.data-row]="i"
+          [class.cursor]="i === cursor" [class.selected-row]="isSelected(row)" [class.resolved]="row.status === 'REMOVED' || row.status === 'SUPRESSED'"
+          (click)="onRowClick(row, $event)">
+        <td class="check-col">
+          <input type="checkbox" [attr.aria-label]="'Select ' + row.label" [checked]="isSelected(row)"
+                 [indeterminate]="isPartlySelected(row)" (change)="toggleRow(row)">
+        </td>
+        <td class="num priority-cell">
+          <span class="priority-value" [class.zero]="!row.priority">{{ row.priority || '–' }}</span>
+        </td>
+        <td class="finding-cell">
+          <div class="finding-title">
+            <span class="severity-tag severity-label" [ngClass]="'severity-' + row.severity.toLowerCase()">{{ severityLabel(row.severity) }}</span>
+            <button type="button" class="link-button finding-name" (click)="openRow(row)" [title]="row.label">{{ row.label }}</button>
+            <span class="count-badge" *ngIf="row.count > 1" [title]="row.detailTooltip">×{{ row.count }}</span>
+            <span class="status-tag" *ngIf="row.status !== 'EXISTING'" [ngClass]="'status-' + row.status.toLowerCase()">
+              {{ statusLabel(row.status) }}</span>
+          </div>
+          <div class="finding-meta muted small">
+            <span class="source-tag">{{ sourceLabel(row.source) }}</span>
+            <a *ngIf="fileLink(row) as link; else plainLocation" class="location" [href]="link" target="_blank" rel="noopener"
+               [title]="'Open ' + row.detail + ' in the repository'">{{ row.detail }} ↗</a>
+            <ng-template #plainLocation><span class="location" [title]="row.detailTooltip">{{ row.detail }}</span></ng-template>
+            <span class="cwe-tag" *ngFor="let cwe of row.cwes.slice(0, 3)" [title]="'CWE-' + cwe">CWE-{{ cwe }}</span>
+            <span class="cwe-tag" *ngIf="row.cwes.length > 3">+{{ row.cwes.length - 3 }}</span>
+          </div>
+        </td>
+        <td class="signals-cell">
+          <span class="signal exploit" *ngIf="row.exploitable || row.exploitExists" [title]="exploitTitle(row)">
+            ⚑ {{ row.exploitExists ? 'Exploit' : 'Exploitable' }}<span *ngIf="epss(row)" class="muted"> · {{ epss(row) }}</span></span>
+          <span class="signal muted" *ngIf="!row.exploitable && !row.exploitExists && epss(row)" [title]="exploitTitle(row)">{{ epss(row) }}</span>
+          <span class="signal ai" *ngIf="ai(row) as verdict" [ngClass]="'ai-' + verdict.tone" [title]="verdict.title">{{ verdict.label }}</span>
+          <span class="muted" *ngIf="!row.exploitable && !row.exploitExists && !epss(row) && !ai(row)">–</span>
+        </td>
+        <td [title]="sla(row).title">
+          <span class="sla-tag" [ngClass]="'sla-' + sla(row).state">{{ sla(row).label }}</span>
+        </td>
+        <td class="muted" [title]="'First found ' + date(row.firstSeen) + ', last seen ' + date(row.lastSeen)">{{ age(row.firstSeen) }}</td>
+        <td *ngIf="jiraEnabled">
+          <span class="ticket-key" *ngIf="row.jiraKeys.length" [title]="row.jiraKeys.join(', ')">
+            {{ row.jiraKeys[0] }}<span class="muted" *ngIf="row.jiraKeys.length > 1"> +{{ row.jiraKeys.length - 1 }}</span></span>
+          <button type="button" class="link-button small" *ngIf="!row.jiraKeys.length" (click)="createTicketForGroup.emit(row.ids)"
+                  [title]="row.count > 1 ? 'One ticket for all ' + row.count + ' findings' : 'Create a JIRA ticket'">+ Ticket</button>
+        </td>
+      </tr>
+      <tr *ngIf="!loading && !error && !rows.length">
+        <td [attr.colspan]="jiraEnabled ? 7 : 6" class="stats-empty">
+          <ng-container *ngIf="filtered; else nothingOpen">
+            No finding matches these filters. <button type="button" class="link-button" (click)="clearFilters()">Clear filters</button>
+          </ng-container>
+          <ng-template #nothingOpen>No open findings on this branch.</ng-template>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+    <div class="stats-loading" *ngIf="loading && !findings.length">Loading findings…</div>
+  </div>
+
+  <div class="findings-footer">
+    <span class="muted small">
+      {{ count(rows.length) }} {{ rows.length === 1 ? 'row' : 'rows' }}<ng-container *ngIf="total !== rows.length">, {{ count(total) }} findings</ng-container>
+      · <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>Enter</kbd> open · <kbd>x</kbd> select · <kbd>/</kbd> search
+    </span>
+    <button type="button" class="view-toggle" *ngIf="rows.length > shown" (click)="showMore()">
+      Show {{ count(rows.length - shown > 50 ? 50 : rows.length - shown) }} more</button>
+  </div>
+</div>

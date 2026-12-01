@@ -1307,3 +1307,336 @@
   font-weight: 500;
   margin-top: 0.35rem;
 }
+
+// ─── Repository page: numbers under the header and the findings list ───
+.insights-ui.repo-kpis {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.6fr) repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding: 0 1.25rem 1.1rem;
+
+  .stat-tile {
+    gap: 0.3rem;
+  }
+
+  .stat-value.bad {
+    color: var(--stats-bad);
+  }
+
+  .small-value {
+    font-size: 1.15rem;
+    line-height: 1.6;
+  }
+
+  .kpi-severities {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.75rem;
+    font-size: 0.78rem;
+
+    .severity-tag {
+      font-weight: 500;
+    }
+  }
+
+  app-segmented-bar {
+    margin-top: 0.15rem;
+  }
+
+  .scanner-dots {
+    min-width: 0;
+  }
+}
+
+.criticality-chip {
+  padding: 0.05rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--cui-border-color);
+  border-radius: 4px;
+  color: var(--cui-body-color);
+
+  &.criticality-high {
+    border-color: #a52f0c;
+  }
+}
+
+@media (max-width: 1200px) {
+  .insights-ui.repo-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+    .kpi-open {
+      grid-column: span 3;
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  .insights-ui.repo-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    .kpi-open {
+      grid-column: span 2;
+    }
+  }
+}
+
+.insights-ui.findings-list {
+  padding: 0 0.25rem 0.25rem;
+
+  .findings-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .branch-input {
+    max-width: 220px;
+  }
+
+  .findings-search {
+    flex: 1 1 240px;
+    max-width: 380px;
+  }
+
+  .severity-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--cui-body-color);
+
+    .severity-tag {
+      font-weight: 500;
+    }
+  }
+
+  .chip-count {
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--cui-secondary-color);
+  }
+
+  .findings-view {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
+
+  .findings-table {
+    td {
+      padding-top: 0.55rem;
+      padding-bottom: 0.55rem;
+    }
+
+    .finding-row {
+      cursor: pointer;
+
+      &.cursor td {
+        box-shadow: inset 0 1px 0 var(--cui-primary), inset 0 -1px 0 var(--cui-primary);
+
+        &:first-child {
+          box-shadow: inset 3px 0 0 var(--cui-primary), inset 0 1px 0 var(--cui-primary), inset 0 -1px 0 var(--cui-primary);
+        }
+      }
+
+      &.selected-row td {
+        background: color-mix(in srgb, var(--cui-primary) 6%, transparent);
+      }
+
+      &.resolved .finding-name {
+        color: var(--cui-secondary-color);
+        font-weight: 500;
+      }
+    }
+  }
+
+  .priority-cell {
+    width: 64px;
+  }
+
+  .priority-value {
+    font-weight: 600;
+
+    &.zero {
+      color: var(--cui-secondary-color);
+      font-weight: 400;
+    }
+  }
+
+  .finding-cell {
+    white-space: normal;
+    min-width: 280px;
+    max-width: 640px;
+  }
+
+  .finding-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .severity-label {
+    flex-shrink: 0;
+    width: 4.6rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .finding-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--cui-body-color);
+  }
+
+  .count-badge,
+  .status-tag,
+  .source-tag,
+  .cwe-tag {
+    flex-shrink: 0;
+    padding: 0 0.35rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .count-badge {
+    background: var(--cui-tertiary-bg);
+  }
+
+  .status-tag {
+    border: 1px solid var(--cui-border-color);
+    color: var(--cui-secondary-color);
+
+    &.status-new {
+      border-color: var(--cui-primary);
+      color: var(--cui-body-color);
+    }
+  }
+
+  .finding-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin-top: 0.2rem;
+    padding-left: 5.1rem;
+  }
+
+  .source-tag {
+    border: 1px solid var(--cui-border-color);
+    font-weight: 500;
+  }
+
+  .cwe-tag {
+    background: var(--cui-tertiary-bg);
+    font-weight: 500;
+  }
+
+  .location {
+    color: var(--cui-secondary-color);
+    word-break: break-all;
+    text-decoration: none;
+  }
+
+  a.location:hover {
+    color: var(--cui-primary);
+    text-decoration: underline;
+  }
+
+  .signals-cell {
+    white-space: normal;
+    min-width: 150px;
+  }
+
+  .signal {
+    display: block;
+    font-size: 0.78rem;
+    line-height: 1.5;
+
+    &.exploit {
+      font-weight: 600;
+      color: var(--stats-bad);
+    }
+
+    &.ai-real {
+      font-weight: 600;
+    }
+
+    &.ai-false {
+      color: var(--cui-secondary-color);
+    }
+
+    &.ai-unsure {
+      color: var(--cui-secondary-color);
+    }
+  }
+
+  // SLA status: the reserved status colors, always beside their words.
+  .sla-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    white-space: nowrap;
+
+    &.sla-over,
+    &.sla-due,
+    &.sla-ok {
+      &::before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+      }
+    }
+
+    &.sla-over {
+      font-weight: 600;
+      color: var(--stats-bad);
+
+      &::before { background: #d03b3b; }
+    }
+
+    &.sla-due::before { background: #fab219; }
+    &.sla-ok::before { background: #0ca30c; }
+
+    &.sla-none {
+      color: var(--cui-secondary-color);
+    }
+  }
+
+  .ticket-key {
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .link-button.small {
+    font-size: 0.78rem;
+    color: var(--cui-primary);
+  }
+
+  .findings-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.6rem 0.25rem;
+
+    kbd {
+      padding: 0 0.3rem;
+      font-size: 0.7rem;
+      color: var(--cui-body-color);
+      background: var(--cui-tertiary-bg);
+      border: 1px solid var(--cui-border-color);
+      border-radius: 3px;
+    }
+  }
+}

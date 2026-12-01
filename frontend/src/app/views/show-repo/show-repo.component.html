@@ -4,9 +4,9 @@
         [llmProgress]="llmProgress"
         [userRole]="userRole"
         [topLanguages]="topLanguages"
-        [chartPieData]="chartPieData"
-        [counts]="counts"
-        [options]="options"
+        [summary]="summary"
+        [mttrDays]="assetStats?.mttrDays ?? null"
+        (focus)="onFocus($event)"
         (runScanEvent)="runScan()"
         (runScanBranchEvent)="runScanForBranch($event)"
         (uploadSbomScanEvent)="uploadSbomScan($event)"
@@ -22,7 +22,7 @@
             <c-tabs-list variant="underline-border">
                 <button cTab [itemKey]="0">
                     <svg cIcon name="cil-bug" class="me-2"></svg>
-                    Vulnerabilities
+                    Findings
                 </button>
                 <button cTab [itemKey]="1">
                     <svg cIcon name="cil-chart-line" class="me-2"></svg>
@@ -44,46 +44,21 @@
 
             <c-tabs-content>
                 <c-tab-panel class="tab-content-panel" [itemKey]="0">
-                    <app-vulnerabilities-table
+                    <app-repository-findings
+                            *ngIf="repoId"
+                            [repoId]="+repoId"
                             [repoData]="repoData"
-                            [vulns]="vulns"
-                            [filteredVulns]="filteredVulns"
-                            [selectedBranch]="selectedBranch"
-                            [selectedBranchId]="selectedBranchId"
-                            [showRemoved]="showRemoved"
-                            [showSuppressed]="showSuppressed"
-                            [showUrgent]="showUrgent"
-                            [showNotable]="showNotable"
-                            [hasUrgentFindings]="hasUrgentFindings"
-                            [hasNotableFindings]="hasNotableFindings"
-                            [bulkActionMode]="bulkActionMode"
-                            [selectedFindings]="selectedFindings"
-                            [vulnerabilitiesLoading]="vulnerabilitiesLoading"
-                            [vulnerabilitiesLimit]="vulnerabilitiesLimit"
+                            [branchId]="selectedBranchId"
+                            [branchName]="selectedBranch"
                             [jiraEnabled]="jiraEnabled"
-                            [teamId]="teamId"
-                            [slaConfig]="slaConfig"
-                            (updateFilterNameEvent)="updateFilterName($event)"
-                            (updateFilterLocationEvent)="updateFilterLocation($event)"
-                            (updateFilterSourceEvent)="updateFilterSource($event)"
-                            (updateFilterStatusEvent)="updateFilterStatus($event)"
-                            (updateFilterSeverityEvent)="updateFilterSeverity($event)"
-                            (toggleShowRemovedEvent)="toggleShowRemoved($event)"
-                            (toggleShowSuppressedEvent)="toggleShowSuppressed($event)"
-                            (toggleShowUrgentEvent)="toggleShowUrgent($event)"
-                            (toggleShowNotableEvent)="toggleShowNotable($event)"
-                            (toggleBulkActionEvent)="toggleBulkAction()"
-                            (selectAllFindingsEvent)="selectAllFindings($event)"
-                            (onSelectFindingEvent)="onSelectFinding($event.id, $event.event)"
-                            (suppressSelectedFindingsEvent)="suppressSelectedFindings()"
-                            (onBranchSelectEvent)="onBranchSelect($event)"
-                            (viewVulnerabilityDetailsEvent)="viewVulnerabilityDetails($event)"
-                            (viewFindingGroupEvent)="onViewFindingGroup($event)"
-                            (clearFiltersEvent)="clearVulnerabilityFilters()"
-                            (createJiraTicketEvent)="createJiraTicket($event)"
-                            (createTicketForGroupEvent)="createJiraTicketForGroup($event)"
-                            (createJiraTicketsBulkEvent)="createJiraTicketsBulk($event)"
-                    ></app-vulnerabilities-table>
+                            [refresh]="findingsVersion"
+                            [paused]="detailsModal"
+                            (open)="onViewFindingGroup($event)"
+                            (branchChange)="onBranchSelect($event)"
+                            (suppress)="suppressSelectedFindings($event)"
+                            (createTickets)="createJiraTicketsBulk($event)"
+                            (createTicketForGroup)="createJiraTicketForGroup($event)"
+                    ></app-repository-findings>
                 </c-tab-panel>
 
                 <c-tab-panel class="tab-content-panel" [itemKey]="1">

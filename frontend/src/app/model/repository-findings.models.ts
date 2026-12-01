@@ -1,0 +1,64 @@
+// Models of GET /api/v2/repositories/{id}/findings and the rows the findings list builds from them.
+
+export type FindingStatus = 'NEW' | 'EXISTING' | 'SUPRESSED' | 'REMOVED';
+export type AiGrade = 'TRUE_POSITIVE' | 'FALSE_POSITIVE' | 'UNCERTAIN' | 'NOT_VERIFIED';
+
+export interface RepositoryFinding {
+  id: number;
+  name: string;
+  location: string;
+  source: string;
+  severity: string;
+  status: FindingStatus;
+  firstSeen: string;
+  lastSeen: string;
+  jiraTicketKey: string | null;
+  suppressedUntil: string | null;
+  suppressedReason: string | null;
+  aiGrade: AiGrade | null;
+  aiConfidence: number | null;
+  exploitExists: boolean;
+  /** EPSS percentile as a fraction, or null when the vulnerability has none. */
+  epssPercentile: number | null;
+  /** A known exploit or a high EPSS percentile. */
+  exploitable: boolean;
+  cwes: number[];
+  /** When an open finding is due under its SLA; null when resolved or its severity has none. */
+  slaDue: string | null;
+  /** Severity weight × 2 exploitable × 1.5 past SLA × criticality; 0 when not open. */
+  priority: number;
+}
+
+/**
+ * One row of the list. Grouped by rule, a row stands for every place one rule fires (for SCA, every vulnerability
+ * of one package, since one upgrade fixes them all); grouped by file, for every finding in one file; ungrouped, for
+ * one finding. The details panel walks the instances of the row it was opened from.
+ */
+export interface FindingGroup {
+  key: string;
+  label: string;
+  /** The one location, or how many the row covers. */
+  detail: string;
+  detailTooltip: string;
+  groupedBy: 'package' | 'rule' | 'file' | 'none';
+  source: string;
+  severity: string;
+  status: FindingStatus;
+  firstSeen: string | null;
+  lastSeen: string | null;
+  count: number;
+  instances: RepositoryFinding[];
+  representative: RepositoryFinding;
+  ids: number[];
+  /** Sum of the instances' priorities. */
+  priority: number;
+  exploitable: number;
+  exploitExists: boolean;
+  epssPercentile: number | null;
+  /** The earliest SLA due date among the open instances. */
+  slaDue: string | null;
+  aiGrade: AiGrade | null;
+  aiConfidence: number | null;
+  cwes: number[];
+  jiraKeys: string[];
+}

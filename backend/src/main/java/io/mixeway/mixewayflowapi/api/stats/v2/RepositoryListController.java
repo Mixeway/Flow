@@ -4,6 +4,7 @@ import io.mixeway.mixewayflowapi.api.stats.scope.StatsScopeResolver;
 import io.mixeway.mixewayflowapi.db.entity.Criticality;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,6 +25,7 @@ public class RepositoryListController {
 
     private final StatsScopeResolver statsScopeResolver;
     private final RepositoryListService repositoryListService;
+    private final RepositoryFindingsService repositoryFindingsService;
 
     @GetMapping
     public RepositoryListService.RepositoryPage list(Principal principal,
@@ -40,5 +42,18 @@ public class RepositoryListController {
         StatsQuery query = StatsQuery.of(statsScopeResolver.resolve(principal), filter);
         return repositoryListService.list(query, search, attention != null ? attention : List.of(), sort, ascending,
                 Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
+    }
+
+    /**
+     * The findings of one branch of a repository, the highest priority first.
+     *
+     * @param branchId the branch; the default branch when left out
+     */
+    @GetMapping("/{id}/findings")
+    public List<RepositoryFindingsService.RepositoryFinding> findings(Principal principal, @PathVariable long id,
+                                                                      @RequestParam(required = false) Long branchId) {
+        StatsFilter filter = new StatsFilter(null, null, null, null, List.of(id), null, null, null, null, null, null, null);
+        StatsQuery query = StatsQuery.of(statsScopeResolver.resolve(principal), filter);
+        return repositoryFindingsService.findings(query, id, branchId);
     }
 }

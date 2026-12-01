@@ -2,7 +2,7 @@
   display: block;
 }
 
-// One consolidated header card: identity, key metadata and security posture.
+// One consolidated header card: identity, key metadata and the numbers of the default branch.
 // Previously this was three stacked blocks (repo card + sources donut + severity cards),
 // which pushed the first finding below the fold on a 1100px-tall window.
 .repo-header-card {
@@ -141,156 +141,6 @@
   }
 }
 
-// Posture strip: total, urgency flags, severity split and scanner breakdown
-.repo-posture {
-  display: flex;
-  align-items: flex-start;
-  gap: 2rem;
-  flex-wrap: wrap;
-  padding: 0.875rem 1.25rem 1rem;
-  border-top: 1px solid var(--cui-border-color);
-  background-color: var(--cui-tertiary-bg);
-}
-
-.posture-main {
-  flex: 1 1 340px;
-  min-width: 0;
-
-  .posture-heading {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-bottom: 0.5rem;
-
-    .posture-total {
-      font-size: 1.5rem;
-      font-weight: 700;
-      line-height: 1;
-      color: var(--cui-body-color);
-    }
-
-    .posture-total-label {
-      font-size: 0.8125rem;
-      color: var(--cui-secondary-color);
-    }
-  }
-
-  .posture-flag {
-    font-size: 0.75rem;
-    font-weight: 600;
-    padding: 0.2em 0.5em;
-    border-radius: 4px;
-
-    &.urgent {
-      background-color: rgba(220, 53, 69, 0.1);
-      color: #b02a37;
-    }
-
-    &.notable {
-      background-color: rgba(249, 177, 21, 0.15);
-      color: #7a5300;
-    }
-
-    &.fixable {
-      background-color: rgba(25, 135, 84, 0.1);
-      color: #0f6d34;
-    }
-  }
-
-  .severity-bar {
-    display: flex;
-    height: 8px;
-    border-radius: 4px;
-    overflow: hidden;
-    background-color: var(--cui-border-color);
-    margin-bottom: 0.5rem;
-
-    .seg {
-      height: 100%;
-      transition: width 0.5s ease-out;
-
-      &.seg-critical { background-color: #dc3545; }
-      &.seg-high { background-color: #fd7e14; }
-      &.seg-other { background-color: var(--cui-primary); }
-    }
-
-    &.empty {
-      background-color: var(--cui-border-color);
-    }
-  }
-
-  .severity-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 1rem;
-    font-size: 0.8125rem;
-    color: var(--cui-secondary-color);
-
-    .legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-
-      strong {
-        color: var(--cui-body-color);
-      }
-    }
-
-    .legend-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      display: inline-block;
-    }
-
-    .critical .legend-dot { background-color: #dc3545; }
-    .high .legend-dot { background-color: #fd7e14; }
-    .other .legend-dot { background-color: var(--cui-primary); }
-  }
-}
-
-.posture-sources {
-  flex: 0 1 auto;
-  min-width: 0;
-
-  .sources-label {
-    font-size: 0.6875rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--cui-secondary-color);
-    margin-bottom: 0.4rem;
-  }
-
-  .sources-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem 0.75rem;
-  }
-
-  .source-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    font-size: 0.8125rem;
-    color: var(--cui-secondary-color);
-    white-space: nowrap;
-
-    strong {
-      color: var(--cui-body-color);
-    }
-  }
-
-  .source-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    display: inline-block;
-    flex-shrink: 0;
-  }
-}
-
 .scan-split-btn {
   button:first-child {
     border-top-right-radius: 0;
@@ -346,30 +196,7 @@
     flex-direction: column;
   }
 
-  .repo-posture {
-    gap: 1.25rem;
-  }
-
   .repo-identity .repo-meta-row .repo-url {
     max-width: 100%;
-  }
-}
-
-:host-context([data-coreui-theme="dark"]) {
-  .posture-main .posture-flag {
-    &.urgent {
-      background-color: rgba(229, 83, 83, 0.18);
-      color: #f19a9a;
-    }
-
-    &.notable {
-      background-color: rgba(249, 177, 21, 0.18);
-      color: #e8c05a;
-    }
-
-    &.fixable {
-      background-color: rgba(46, 184, 92, 0.18);
-      color: #6ddc96;
-    }
   }
 }

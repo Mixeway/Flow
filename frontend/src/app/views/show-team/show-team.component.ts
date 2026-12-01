@@ -84,7 +84,6 @@ import {TeamScanInfoComponent} from "./team-scan-info/team-scan-info.component";
 import {TeamStatisticsChartComponent} from "./team-statistics-chart/team-statistics-chart.component";
 import {TeamVulnerabilitiesTableComponent} from "./team-vulnerabilities-table/team-vulnerabilities-table.component";
 import {forkJoin} from "rxjs";
-import {VulnerabilitiesTableComponent} from "../show-repo/vulnerabilities-table/vulnerabilities-table.component";
 
 interface Vulnerability {
     id: number;
@@ -223,7 +222,6 @@ interface TeamUser {
         TeamScanInfoComponent,
         TeamStatisticsChartComponent,
         TeamVulnerabilitiesTableComponent,
-        VulnerabilitiesTableComponent,
     ],
     templateUrl: './show-team.component.html',
     styleUrls: ['./show-team.component.scss'],

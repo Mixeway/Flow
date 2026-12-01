@@ -68,34 +68,22 @@ import {
 } from '@coreui/icons';
 import { ChartjsComponent } from '@coreui/angular-chartjs';
 import { ChartData } from 'chart.js/dist/types';
+import { RepositoryListService } from '../../service/RepositoryListService';
+import { RepositoryRow } from '../../model/repository-list.models';
+import { FindingGroup } from '../../model/repository-findings.models';
 import { ChartOptions } from 'chart.js';
 import { DatatableComponent, NgxDatatableModule } from '@swimlane/ngx-datatable';
 import {DatePipe, JsonPipe, NgForOf, NgIf} from '@angular/common';
 import { RepoService, SastLlmProgressView } from '../../service/RepoService';
-import { SettingsService, SlaConfig } from '../../service/SettingsService';
 import { AuthService } from '../../service/AuthService';
 import { ActivatedRoute, Router } from '@angular/router';
-import { FindingSourceStatDTO } from '../../model/FindingSourceStatDTO';
-import { FindingDTO, SingleFindingDTO } from '../../model/FindingDTO';
+import { SingleFindingDTO } from '../../model/FindingDTO';
 import { FormsModule } from '@angular/forms';
 import { TeamService } from "../../service/TeamService";
 import { JiraService } from "../../service/JiraService";
-import {RepositoryInfoComponent} from "./repository-info/repository-info.component";
-import {FindingGroup, VulnerabilitiesTableComponent} from "./vulnerabilities-table/vulnerabilities-table.component";
+import {RepositoryFocus, RepositoryInfoComponent} from "./repository-info/repository-info.component";
+import {RepositoryFindingsComponent} from "./repository-findings/repository-findings.component";
 import {VulnerabilityDetailsComponent} from "./vulnerability-details/vulnerability-details.component";
-
-interface Vulnerability {
-    id: number;
-    name: string;
-    source: string;
-    location: string;
-    severity: string;
-    inserted: string;
-    last_seen: string;
-    status: string;
-    urgency: string;
-}
-
 
 interface Location {
     [key: string]: string;
@@ -208,7 +196,7 @@ interface TeamUser {
         TooltipDirective,
         MarkdownModule,
         RepositoryInfoComponent,
-        VulnerabilitiesTableComponent,
+        RepositoryFindingsComponent,
         VulnerabilityDetailsComponent,
         JsonPipe,
     ],
@@ -220,7 +208,6 @@ interface TeamUser {
 export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     repoData: any;
     repoId: string = '';
-    findings: FindingDTO | undefined;
     icons = {
         cilChartPie,
         cilArrowRight,
@@ -233,13 +220,10 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         cilVolumeOff,
         cilMagnifyingGlass,
     };
-    sourceStats: FindingSourceStatDTO = new FindingSourceStatDTO();
     topLanguages: { name: string; value: number; color: string }[] = [];
-    chartPieData: ChartData | undefined;
     singleVuln: SingleFindingDTO | undefined;
     suppressReason: string = '';
     suppressReasons: string[] = ['WONT_FIX', 'FALSE_POSITIVE', 'ACCEPTED'];
-    counts: any;
     grouppedDataTypes: any;
     isAccordionVisible: boolean[] = [];
     /** Backlog of the last 30 days and headline numbers, from the statistics API. */
@@ -259,9 +243,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     scanInfos: any[] = [];
     scanInfosFiltered: any[] = [];
 
-    options = {
-        maintainAspectRatio: false,
-    };
     months = [
         'January',
         'February',
@@ -335,45 +316,18 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         ],
     };
 
-    vulns: Vulnerability[] = [];
-    filteredVulns = [...this.vulns]; // a copy of the original rows for filtering
-
-    filters: { [key: string]: string } = {
-        actions: '',
-        name: '',
-        location: '',
-        source: '',
-        status: '',
-        severity: '',
-        dates: '',
-    };
-    // Tracks the current Status dropdown value (used by template bindings & toggle disable logic)
-    statusFilter: string = '';
-
-    showRemoved: boolean = false;
-    showSuppressed: boolean = false;
-    showUrgent: boolean = false;
-    showNotable: boolean = false;
-    hasUrgentFindings: boolean = false;
-    hasNotableFindings: boolean = false;
-
     detailsModal: boolean = false;
     selectedRowId: number | null = null;
-
-    /** Remediation SLA thresholds, shared with the findings table. */
-    slaConfig: SlaConfig | null = null;
 
     /** Rows in display order plus the open one, so the panel can walk prev/next. */
     findingGroups: FindingGroup[] = [];
     selectedGroupIndex: number = -1;
     selectedGroup: FindingGroup | null = null;
 
-    bulkActionMode: boolean = false;
-    selectedFindings: number[] = [];
-
-    // New properties for loading indicators and limits
-    vulnerabilitiesLoading: boolean = false;
-    vulnerabilitiesLimit: number = 20;
+    /** The repository as the dashboard lists it, for the numbers under the header. */
+    summary: RepositoryRow | null = null;
+    /** Bumped when findings changed, so the list loads them again. */
+    findingsVersion: number = 0;
 
     scanInfoLoading: boolean = false;
     scanInfoLimit: number = 20;
@@ -402,18 +356,8 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     selectedBranch: string | null = null;
     selectedBranchId: number | null = null;
 
-    // Branch name from query param (?branch=...)
-    private initialBranchName: string | null = null;
-
-    // Snapshot for filter/toggle UI state when modal is open
-    private filterUiSnapshot: {
-        filters: { [key: string]: string };
-        showRemoved: boolean;
-        showSuppressed: boolean;
-        showUrgent: boolean;
-        showNotable: boolean;
-        statusFilter: string;
-    } | null = null;
+    // Branch name from the address (?branch=...); the default branch when absent
+    private branchParam: string | null = null;
 
     jiraEnabled: boolean = false;
     teamId: number | null = null;
@@ -430,8 +374,8 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         private datePipe: DatePipe,
         private teamService: TeamService,
         private jiraService: JiraService,
-        private settingsService: SettingsService,
-        private assetStatsService: AssetStatsService
+        private assetStatsService: AssetStatsService,
+        private repositoryListService: RepositoryListService
     ) {
         iconSet.icons = { ...brandSet, ...freeSet };
 
@@ -468,21 +412,13 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         this.userRole = localStorage.getItem('userRole');
         this.cdr.detectChanges();
 
-        this.settingsService.getSlaConfig().subscribe({
-            next: (config) => {
-                this.slaConfig = config;
-                this.cdr.markForCheck();
-            },
-            error: () => {
-                // SLA is optional context; the table falls back to showing no SLA.
-            },
-        });
-
         this.route.paramMap.subscribe((params) => {
             this.repoId = params.get('id') || '';
         });
+        // The branch lives in the address, so a link opens the same branch and going back returns to the last one.
         this.route.queryParamMap.subscribe((params) => {
-            this.initialBranchName = params.get('branch');
+            this.branchParam = params.get('branch');
+            this.applyBranchParam();
         });
         this.authService.hc().subscribe({
             next: () => {
@@ -495,10 +431,8 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         this.loadRepoInfo();
         this.pollSastLlmProgress();
         this.llmProgressTimer = setInterval(() => this.pollSastLlmProgress(), 2000);
-        this.loadSourceStats();
-        this.loadFindings();
+        this.loadSummary();
         this.loadFindingStats();
-        this.applyFilters();
 
         // Enhanced chart options
         this.options2 = {
@@ -589,7 +523,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 ) {
                     this.scanRunning = true;
                 }
-                this.selectBranchFromQueryParam();
+                this.applyBranchParam();
             },
             error: () => {
                 this.scanInfoLoading = false;
@@ -597,25 +531,17 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         });
     }
 
-    loadFindings() {
-        this.vulnerabilitiesLoading = true;
-        this.repoService.getFindingsDefBranch(+this.repoId).subscribe({
-            next: (response) => {
-                this.vulns = response.map((v: any, i: number) => ({ ...v, __idx: i }));
-                this.filteredVulns = [...this.vulns];
-                this.counts = this.countFindings(this.vulns);
-                this.checkForSpecialFindings();
-                // Restore filter state from storage before applying filters
-                this.restoreFilterStateFromStorage();
-                this.applyFilters();
-                this.vulnerabilitiesLoading = false;
-            },
-            error: () => {
-                this.vulnerabilitiesLoading = false;
-            },
+    /** The repository's row of the dashboard list: the numbers under the header. */
+    loadSummary() {
+        this.repositoryListService.list({
+            teamIds: [], ids: [+this.repoId], criticalities: [], search: '', attention: [],
+            sort: 'RISK', ascending: false, page: 0, size: 1,
+        }).subscribe({
+            next: (page) => this.summary = page.items[0] ?? null,
+            error: () => this.summary = null,
         });
-        this.applyFilters();
     }
+
     loadFindingStats() {
         this.assetStatsService.load({ repoIds: [+this.repoId] }).subscribe({
             next: (stats) => {
@@ -624,61 +550,22 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
             },
         });
     }
-    loadSourceStats() {
-        this.repoService.getSourceStats(+this.repoId).subscribe({
-            next: (response) => {
-                this.sourceStats = response;
-                this.chartPieData = {
-                    labels: ['SAST', 'SCA', 'Secrets', 'IaC', 'DAST', 'GitLab'],
-                    datasets: [
-                        {
-                            data: [
-                                this.sourceStats.sast,
-                                this.sourceStats.sca,
-                                this.sourceStats.secrets,
-                                this.sourceStats.iac,
-                                this.sourceStats.dast,
-                                this.sourceStats.gitlab
-                            ],
-                            backgroundColor: [
-                                '#FF6384',
-                                '#36A2EB',
-                                '#3eabb7',
-                                '#FFCE12',
-                                '#FF8929D8',
-                                '#C34E75F4'
-                            ],
-                            hoverBackgroundColor: [
-                                '#FF6384',
-                                '#36A2EB',
-                                '#449a77',
-                                '#FFCE12',
-                                '#FF8929D8',
-                                '#C34E75F4'
-                            ],
-                        },
-                    ],
-                };
-            },
-        });
-    }
-    get randomData() {
-        return Math.round(Math.random() * 100);
+
+    /** Findings changed: the list and the numbers load again. */
+    refreshFindings() {
+        this.findingsVersion++;
+        this.loadSummary();
     }
 
-    viewVulnerabilityDetails(row: Vulnerability) {
-        // Snapshot current filters/toggles so we can restore them after closing the modal
-        this.filterUiSnapshot = {
-            filters: { ...this.filters },
-            showRemoved: this.showRemoved,
-            showSuppressed: this.showSuppressed,
-            showUrgent: this.showUrgent,
-            showNotable: this.showNotable,
-            statusFilter: this.statusFilter,
-        };
-        this.selectedRowId = row.id;
-        this.detailsModal = true;
-        this.loadFinding(row.id);
+    /** A number under the header was clicked: the list shows those findings of the default branch. */
+    onFocus(focus: RepositoryFocus) {
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { quick: focus === 'open' ? null : focus, status: null, severity: null, q: null, source: null, branch: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+        });
+        document.querySelector('app-repository-findings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     /**
@@ -729,144 +616,12 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         });
     }
 
-    updateFilterName(event: any) {
-        const val = event.target.value.toLowerCase();
-        this.filters['name'] = val;
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-    updateFilterLocation(event: any) {
-        const val = event.target.value.toLowerCase();
-        this.filters['location'] = val;
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-    updateFilterSource(event: any) {
-        const val = event.target.value;
-        this.filters['source'] = val;
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-    updateFilterStatus(event: any)
-    {
-        const val = (event?.target?.value ?? '').toString();
-        this.filters['status'] = val;
-        this.statusFilter = val; // keep in sync for template bindings [disabled]
-
-        // Auto-enable/disable toggles based on selected status
-        if (val === 'REMOVED') {
-            if (!this.showRemoved) this.showRemoved = true;
-            // do not force suppressed off/on here
-        } else if (val === 'SUPRESSED') { // note: matches the spelling used in data
-            if (!this.showSuppressed) this.showSuppressed = true;
-        } else if (val === 'NEW' || val === 'EXISTING' || val === '') {
-            // Focus on active items — hide Removed/Suppressed
-            if (this.showRemoved) this.showRemoved = false;
-            if (this.showSuppressed) this.showSuppressed = false;
-        }
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-    updateFilterSeverity(event: any) {
-        const val = event.target.value;
-        this.filters['severity'] = val;
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-
-    toggleShowRemoved(event: any) {
-        this.showRemoved = event.target.checked;
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-
-    toggleShowSuppressed(event: any) {
-        this.showSuppressed = event.target.checked;
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-
-    toggleShowUrgent(event: any) {
-        this.showUrgent = event.target.checked;
-        if (this.showUrgent) {
-            this.showNotable = false;
-        }
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-
-    toggleShowNotable(event: any) {
-        this.showNotable = event.target.checked;
-        if (this.showNotable) {
-            this.showUrgent = false;
-        }
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-
-    checkForSpecialFindings(): void {
-        this.hasUrgentFindings = this.vulns.some(v => v.urgency === 'urgent' && v.status !== 'REMOVED' && v.status !== 'SUPRESSED');
-        this.hasNotableFindings = this.vulns.some(v => v.urgency === 'notable' && v.status !== 'REMOVED' && v.status !== 'SUPRESSED');
-    }
-
-    applyFilters() {
-        this.filteredVulns = this.vulns.filter((vuln) => {
-            // Standard text and select filters
-            const matchesFilters = Object.keys(this.filters).every((key) => {
-                const filterValue = this.filters[key];
-                if (!filterValue) return true;
-
-                const vulnValue = (vuln as any)[key];
-                if (!vulnValue) return false;
-
-                if (key === 'source' || key === 'urgency' || key === 'status' || key === 'severity') {
-                    return (
-                        typeof vulnValue === 'string' &&
-                        vulnValue.toLowerCase() === filterValue.toLowerCase()
-                    );
-                }
-                // Removed stray sortByUrgencyThenOriginal call from filter predicate
-                return vulnValue
-                    .toString()
-                    .toLowerCase()
-                    .includes(filterValue.toLowerCase());
-            });
-
-            // Filter for Removed and Suppressed toggles
-            const matchesStatus =
-                (this.showRemoved || vuln.status !== 'REMOVED') &&
-                (this.showSuppressed || vuln.status !== 'SUPRESSED');
-
-            // Filter for Urgency and Notable toggles
-            const matchesUrgency = () => {
-                if (this.showUrgent) return vuln.urgency === 'urgent';
-                if (this.showNotable) return vuln.urgency === 'notable';
-                return true; // If no urgency filter is active, don't filter by it
-            };
-
-            return matchesFilters && matchesStatus && matchesUrgency();
-        });
-        this.sortByUrgencyThenOriginal(this.filteredVulns);
-        this.saveFilterStateToStorage();
-    }
-
     handleDetailsModal(visible: boolean) {
         this.detailsModal = visible;
     }
 
     closeModal() {
         this.detailsModal = false;
-        if (this.filterUiSnapshot) {
-            this.filters = { ...this.filterUiSnapshot.filters };
-            this.showRemoved = this.filterUiSnapshot.showRemoved;
-            this.showSuppressed = this.filterUiSnapshot.showSuppressed;
-            this.showUrgent = this.filterUiSnapshot.showUrgent;
-            this.showNotable = this.filterUiSnapshot.showNotable;
-            this.statusFilter = this.filterUiSnapshot.statusFilter;
-            this.applyFilters();
-            this.saveFilterStateToStorage();
-            this.filterUiSnapshot = null;
-        }
     }
 
     getTopLanguages(languages: { [name: string]: number }): {
@@ -882,11 +637,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
             .slice(0, 4); // Take the top 4 entries
     }
 
-    // refreshData() {
-    //     alert('clicked');
-    // }
     suppressFinding() {
-        // Restore UI state first so inputs remain populated
         this.closeModal();
 
         if (this.selectedRowId && this.suppressReason) {
@@ -897,9 +648,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                         this.toastStatus = 'success';
                         this.toastMessage = 'Successfully Suppressed finding';
                         this.toggleToast();
-                        // Persist current filters before/after reload
-                        this.saveFilterStateToStorage();
-                        this.loadFindings();
+                        this.refreshFindings();
                     },
                 });
         }
@@ -928,65 +677,39 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                         this.toastStatus = 'success';
                         this.toastMessage = 'Successfully Re-Activated finding';
                         this.toggleToast();
-                        this.loadFindings();
+                        this.refreshFindings();
                     },
                 });
         }
         this.closeModal();
     }
 
-    onBranchSelect(event: any) {
-        const branchIdValue = event.target.value;
-        const allBranches = this.getVisibleRepoBranches();
-        const branch = allBranches.find((b: any) => b && String(b.id) === String(branchIdValue));
-        this.selectedBranch = branch?.name || null;
-        this.selectedBranchId = branch ? +branch.id : null;
-
-        this.repoService.getFindingsBranch(+this.repoId, branchIdValue).subscribe({
-            next: (response) => {
-                this.vulns = response.map((v: any, i: number) => ({ ...v, __idx: i }));
-                this.filteredVulns = [...this.vulns];
-                this.counts = this.countFindings(this.vulns);
-                this.checkForSpecialFindings();
-                this.applyFilters();
-                this.toastStatus = 'success';
-                this.toastMessage = 'Successfully switched to another branch';
-                this.toggleToast();
-            },
+    /** Lists another branch by putting it in the address, so the view can be shared. */
+    onBranchSelect(branchId: number) {
+        const branch = this.getVisibleRepoBranches().find((b: any) => b && String(b.id) === String(branchId));
+        if (!branch) {
+            return;
+        }
+        const isDefault = String(branch.id) === String(this.repoData?.defaultBranch?.id);
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { branch: isDefault ? null : branch.name },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
         });
     }
 
-    private selectBranchFromQueryParam(): void {
-        if (!this.initialBranchName || !this.repoData) {
+    /** Shows the branch the address names, or the default branch when it names none or an unknown one. */
+    private applyBranchParam(): void {
+        if (!this.repoData) {
             return;
         }
-        const branchName = this.initialBranchName;
-        const allBranches = this.getVisibleRepoBranches();
-
-        const matchedBranch = allBranches.find(
-            (b: any) => b.name === branchName
-        );
-
-        if (matchedBranch) {
-            this.selectedBranch = matchedBranch.name;
-            this.selectedBranchId = +matchedBranch.id;
-            this.vulnerabilitiesLoading = true;
-            this.repoService.getFindingsBranch(+this.repoId, matchedBranch.id).subscribe({
-                next: (response) => {
-                    this.vulns = response.map((v: any, i: number) => ({ ...v, __idx: i }));
-                    this.filteredVulns = [...this.vulns];
-                    this.counts = this.countFindings(this.vulns);
-                    this.checkForSpecialFindings();
-                    this.restoreFilterStateFromStorage();
-                    this.applyFilters();
-                    this.vulnerabilitiesLoading = false;
-                },
-                error: () => {
-                    this.vulnerabilitiesLoading = false;
-                },
-            });
-        }
-        this.initialBranchName = null;
+        const named = this.branchParam
+            ? this.getVisibleRepoBranches().find((b: any) => b.name === this.branchParam)
+            : null;
+        const isDefault = !named || String(named.id) === String(this.repoData?.defaultBranch?.id);
+        this.selectedBranch = isDefault ? null : named.name;
+        this.selectedBranchId = isDefault ? null : +named.id;
     }
 
     private getVisibleRepoBranches(): any[] {
@@ -998,50 +721,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
             return [this.repoData.defaultBranch, ...visibleBranches];
         }
         return visibleBranches;
-    }
-
-    private sortByUrgencyThenOriginal(rows: any[]): any[] {
-        const prio = (u?: string) => (u === 'urgent' ? 0 : u === 'notable' ? 1 : 2);
-        return rows.sort((a, b) => {
-            const pa = prio(a.urgency);
-            const pb = prio(b.urgency);
-            if (pa !== pb) return pa - pb;
-            const ia = typeof a.__idx === 'number' ? a.__idx : 0;
-            const ib = typeof b.__idx === 'number' ? b.__idx : 0;
-            return ia - ib;
-        });
-    }
-
-    countFindings(vulnerabilities: Vulnerability[]) {
-        const counts = {
-            critical: 0,
-            high: 0,
-            rest: 0,
-            urgent: 0,
-            notable: 0,
-        };
-
-        vulnerabilities.forEach((vuln) => {
-            if (vuln.status === 'EXISTING' || vuln.status === 'NEW') {
-                // Severity counts
-                if (vuln.severity === 'CRITICAL') {
-                    counts.critical++;
-                } else if (vuln.severity === 'HIGH') {
-                    counts.high++;
-                } else {
-                    counts.rest++;
-                }
-
-                // Urgency counts
-                if (vuln.urgency === 'urgent') {
-                    counts.urgent++;
-                } else if (vuln.urgency === 'notable') {
-                    counts.notable++;
-                }
-            }
-        });
-
-        return counts;
     }
 
     groupAppDataTypesByCategory(appDataTypes: AppDataType[]): GroupedAppDataType[] {
@@ -1299,61 +978,31 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         });
     }
 
-    toggleBulkAction() {
-        this.bulkActionMode = !this.bulkActionMode;
-        if (!this.bulkActionMode) {
-            this.selectedFindings = [];
+    /** Suppresses the findings chosen in the list as false positives, on every branch. */
+    suppressSelectedFindings(findingIds: number[]) {
+        if (!findingIds.length) {
+            return;
         }
+        this.repoService.suppressMultipleFindings(+this.repoId, findingIds).subscribe({
+            next: () => {
+                this.toastStatus = 'success';
+                this.toastMessage = `Suppressed ${findingIds.length} ${findingIds.length === 1 ? 'finding' : 'findings'}`;
+                this.toggleToast();
+                this.refreshFindings();
+            },
+            error: () => {
+                this.toastStatus = 'danger';
+                this.toastMessage = 'Failed to suppress selected findings';
+                this.toggleToast();
+            },
+        });
     }
 
-    onSelectFinding(id: number, event: any) {
-        if (event.target.checked) {
-            if (!this.selectedFindings.includes(id)) {
-                this.selectedFindings.push(id);
-            }
-        } else {
-            this.selectedFindings = this.selectedFindings.filter(
-                (findingId) => findingId !== id
-            );
-        }
-    }
-
-    isSelected(id: number): boolean {
-        return this.selectedFindings.includes(id);
-    }
-
-    selectAllFindings(event: any) {
-        if (event.target.checked) {
-            this.selectedFindings = this.filteredVulns.map((vuln) => vuln.id);
-        } else {
-            this.selectedFindings = [];
-        }
-    }
-
-    suppressSelectedFindings() {
-        console.log('Selected Findings IDs:', this.selectedFindings);
-        // Implement suppression logic here
-        if (this.selectedFindings.length > 0) {
-            const suppressReason = 'FALSE_POSITIVE'; // As per your requirement
-            this.repoService
-                .suppressMultipleFindings(+this.repoId, this.selectedFindings)
-                .subscribe({
-                    next: (response) => {
-                        this.toastStatus = 'success';
-                        this.toastMessage = 'Successfully Suppressed selected findings';
-                        this.toggleToast();
-                        this.loadFindings();
-                        // Reset selections
-                        this.selectedFindings = [];
-                        this.bulkActionMode = false;
-                    },
-                    error: (error) => {
-                        this.toastStatus = 'danger';
-                        this.toastMessage = 'Failed to suppress selected findings';
-                        this.toggleToast();
-                    },
-                });
-        }
+    onFindingSuppressed(): void {
+        this.toastStatus = 'success';
+        this.toastMessage = 'Successfully Suppressed finding';
+        this.toggleToast();
+        this.refreshFindings();
     }
 
     // Scan Info Filter Methods
@@ -1459,27 +1108,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         this.confirmationText = '';
     }
 
-
-    /**
-     * Clear all filters for vulnerabilities
-     */
-    clearVulnerabilityFilters(): void {
-        this.filters = {
-            actions: '',
-            name: '',
-            location: '',
-            source: '',
-            status: '',
-            severity: '',
-            dates: '',
-        };
-        this.showRemoved = false;
-        this.showSuppressed = false;
-        this.statusFilter = '';
-        this.saveFilterStateToStorage();
-        this.applyFilters();
-    }
-
     /**
      * Clear all filters for components
      */
@@ -1503,50 +1131,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
 
         // Reload relevant data
         this.loadFindingStats();
-        this.loadSourceStats();
-    }
-
-    onFindingSuppressed(): void {
-        this.toastStatus = 'success';
-        this.toastMessage = 'Successfully Suppressed finding';
-        this.toggleToast();
-        this.loadFindings();
-    }
-    /**
-     * Persist filter/toggle UI state to localStorage for this repo.
-     */
-    private saveFilterStateToStorage(): void {
-        try {
-            const payload = {
-                filters: this.filters,
-                showRemoved: this.showRemoved,
-                showSuppressed: this.showSuppressed,
-                showUrgent: this.showUrgent,
-                showNotable: this.showNotable,
-                statusFilter: this.statusFilter,
-            };
-            localStorage.setItem('repoFilters:' + this.repoId, JSON.stringify(payload));
-        } catch {}
-    }
-
-    /**
-     * Restore filter/toggle UI state from localStorage for this repo.
-     */
-    private restoreFilterStateFromStorage(): void {
-        try {
-            const raw = localStorage.getItem('repoFilters:' + this.repoId);
-            if (!raw) return;
-            const s = JSON.parse(raw);
-            if (s && typeof s === 'object') {
-                this.filters = { ...this.filters, ...(s.filters || {}) };
-                this.showRemoved = !!s.showRemoved;
-                this.showSuppressed = !!s.showSuppressed;
-                this.showUrgent = !!s.showUrgent;
-                this.showNotable = !!s.showNotable;
-                this.statusFilter = s.statusFilter || '';
-                this.cdr.detectChanges();
-            }
-        } catch {}
+        this.loadSummary();
     }
 
     // ============ JIRA Integration ============
@@ -1572,7 +1157,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.toastStatus = 'success';
                 this.toastMessage = 'JIRA ticket created: ' + (response?.message || '');
                 this.visible = true;
-                this.loadFindings();
+                this.refreshFindings();
             },
             error: (error) => {
                 this.toastStatus = 'danger';
@@ -1593,7 +1178,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.toastStatus = response.ticketsCreated > 0 ? 'success' : 'danger';
                 this.toastMessage = response.message;
                 this.visible = true;
-                this.loadFindings();
+                this.refreshFindings();
             },
             error: (error) => {
                 this.toastStatus = 'danger';
@@ -1610,9 +1195,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.toastStatus = 'success';
                 this.toastMessage = response.message;
                 this.visible = true;
-                this.loadFindings();
-                this.bulkActionMode = false;
-                this.selectedFindings = [];
+                this.refreshFindings();
             },
             error: (error) => {
                 this.toastStatus = 'danger';
