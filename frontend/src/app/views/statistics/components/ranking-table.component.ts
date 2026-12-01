@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { BreakdownDimension, BreakdownRow, BreakdownSort } from '../../../model/stats-v2.models';
+import { BreakdownDimension, BreakdownRow, BreakdownSort, OWASP_CATEGORIES } from '../../../model/stats-v2.models';
 import { StatsTheme } from '../stats-theme';
 import { formatCount, formatDays, humanize } from '../stats-format';
 import { BarPart, SegmentedBarComponent } from './segmented-bar.component';
@@ -44,9 +44,11 @@ interface Column {
           <td class="name-cell">
             <button type="button" class="link-button" *ngIf="narrowable; else label" (click)="narrow.emit(row)"
                     [title]="'Show the statistics of ' + row.label">{{ name(row) }}</button>
-            <ng-template #label><span [title]="row.label">{{ name(row) }}</span></ng-template>
-            <a class="row-link" *ngIf="dimension === 'REPOSITORY'" [routerLink]="['/show-repo', row.key]"
-               title="Open the repository">↗</a>
+            <ng-template #label><span [title]="name(row)">{{ name(row) }}</span></ng-template>
+            <a class="row-link" *ngIf="dimension === 'REPOSITORY'" [routerLink]="[cloud ? '/show-cloud-subscription' : '/show-repo', row.key]"
+               [title]="cloud ? 'Open the subscription' : 'Open the repository'">↗</a>
+            <span class="muted small owasp-tag" *ngIf="dimension === 'CWE' && row.owaspCategory"
+                  [title]="owaspName(row.owaspCategory)">{{ row.owaspCategory }}</span>
           </td>
           <td *ngIf="showTeam" class="muted">{{ row.teamName }}</td>
           <td class="bar-col"><app-segmented-bar [parts]="severityParts(row)" [name]="'Open findings of ' + row.label"></app-segmented-bar></td>
@@ -61,7 +63,7 @@ interface Column {
           <td class="num">
             <button type="button" class="count-button" [disabled]="!row.breached" (click)="drill.emit({ row: row, metric: 'BREACHED' })">{{ count(row.breached) }}</button>
           </td>
-          <td class="num" *ngIf="dimension === 'VULNERABILITY' || dimension === 'COMPONENT'">{{ count(row.affectedRepositories) }}</td>
+          <td class="num" *ngIf="showsAffected">{{ count(row.affectedRepositories) }}</td>
           <td class="num strong">{{ row.riskScore }}</td>
           <td class="num">
             <button type="button" class="count-button" [disabled]="!row.introduced" (click)="drill.emit({ row: row, metric: 'INTRODUCED' })">{{ count(row.introduced) }}</button>
@@ -89,6 +91,8 @@ export class RankingTableComponent {
   /** Whether clicking a name narrows the page to that team or repository. */
   @Input() narrowable = false;
   @Input() emptyText = 'Nothing to rank for these filters.';
+  /** The rows of the REPOSITORY dimension are cloud subscriptions. */
+  @Input() cloud = false;
   @Output() sortChange = new EventEmitter<BreakdownSort>();
   @Output() drill = new EventEmitter<{ row: BreakdownRow; metric: 'OPEN' | 'EXPLOITABLE' | 'BREACHED' | 'INTRODUCED' | 'FIXED' }>();
   @Output() narrow = new EventEmitter<BreakdownRow>();
@@ -101,8 +105,9 @@ export class RankingTableComponent {
       { label: 'Exploitable', sort: 'EXPLOITABLE', title: 'Open findings with a known exploit or a high EPSS' },
       { label: 'Past SLA', sort: 'BREACHED', title: 'Open findings past their SLA' }
     ];
-    if (this.dimension === 'VULNERABILITY' || this.dimension === 'COMPONENT') {
-      columns.push({ label: 'Repos', sort: 'REPOSITORIES', title: 'Repositories with an open finding' });
+    if (this.showsAffected) {
+      columns.push({ label: this.cloud ? 'Subscr.' : 'Repos', sort: 'REPOSITORIES',
+        title: this.cloud ? 'Subscriptions with an open finding' : 'Repositories with an open finding' });
     }
     columns.push(
       { label: 'Risk', sort: 'RISK', title: 'Risk score: severity weight (10/5/2/0.5) × 2 when exploitable × 1.5 when past SLA, summed over open findings' },
@@ -112,8 +117,19 @@ export class RankingTableComponent {
     return columns;
   }
 
+  get showsAffected(): boolean {
+    return ['VULNERABILITY', 'COMPONENT', 'CWE', 'OWASP'].includes(this.dimension);
+  }
+
   name(row: BreakdownRow): string {
+    if (this.dimension === 'OWASP') {
+      return row.key === 'NONE' ? OWASP_CATEGORIES['NONE'] : `${row.key} ${OWASP_CATEGORIES[row.key] ?? ''}`;
+    }
     return this.dimension === 'SOURCE' || this.dimension === 'SEVERITY' ? humanize(row.label) : row.label;
+  }
+
+  owaspName(category: string): string {
+    return `OWASP ${category} ${OWASP_CATEGORIES[category] ?? ''}`;
   }
 
   severityParts(row: BreakdownRow): BarPart[] {

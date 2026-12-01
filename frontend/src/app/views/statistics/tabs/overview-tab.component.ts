@@ -18,6 +18,7 @@ import { StatsV2Service } from '../../../service/StatsV2Service';
 import { barOptions, lineOptions, StatsTheme } from '../stats-theme';
 import { flowColumns, trendLines } from '../stats-charts';
 import { formatDate } from '../stats-format';
+import { withAsset } from '../stats-filters';
 import { StatTileComponent } from '../components/stat-tile.component';
 import { ChartCardComponent } from '../components/chart-card.component';
 import { BarPart, SegmentedBarComponent } from '../components/segmented-bar.component';
@@ -163,7 +164,13 @@ export class OverviewTabComponent implements OnChanges {
   }
 
   openRepository(event: { row: BreakdownRow; metric: FindingsMetric }): void {
-    this.open(`${event.row.label}: ${titleOf(event.metric)}`, event.metric, { repoIds: [Number(event.row.key)] });
+    this.drill.emit({ title: `${event.row.label}: ${titleOf(event.metric)}`, metric: event.metric,
+      filter: withAsset(this.filter, Number(event.row.key)) });
+  }
+
+  focusRepository(row: BreakdownRow): void {
+    const focused = withAsset(this.filter, Number(row.key));
+    this.narrow.emit({ repoIds: focused.repoIds, subscriptionIds: focused.subscriptionIds });
   }
 }
 

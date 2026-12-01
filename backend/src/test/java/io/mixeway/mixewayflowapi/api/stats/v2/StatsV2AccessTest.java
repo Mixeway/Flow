@@ -122,7 +122,7 @@ class StatsV2AccessTest {
     @Test
     void drillDownNeverShowsFindingsOutsideTheScope() {
         Set<Long> managerRepos = reposOfTeams(TEAM_B, TEAM_C);
-        FindingsPage open = controller.findings(manager, period(), FindingsMetric.OPEN, null, null, 0, 200);
+        FindingsPage open = controller.findings(manager, period(), FindingsMetric.OPEN, null, null, null, null, 0, 200);
 
         assertFalse(open.items().isEmpty());
         assertTrue(open.items().stream().allMatch(row -> managerRepos.contains(row.repositoryId())));
@@ -133,8 +133,8 @@ class StatsV2AccessTest {
                    (SELECT f2.vulnerability_id FROM finding f2 JOIN coderepo cr2 ON cr2.id = f2.coderepo_id WHERE cr2.team_id <> 1)
             """, Long.class);
         assertNotNull(onlyInTeamA);
-        assertEquals(0, controller.findings(manager, period(), FindingsMetric.OPEN, onlyInTeamA, null, 0, 50).total());
-        assertTrue(controller.findings(user, period(), FindingsMetric.OPEN, onlyInTeamA, null, 0, 50).total() > 0);
+        assertEquals(0, controller.findings(manager, period(), FindingsMetric.OPEN, onlyInTeamA, null, null, null, 0, 50).total());
+        assertTrue(controller.findings(user, period(), FindingsMetric.OPEN, onlyInTeamA, null, null, null, 0, 50).total() > 0);
     }
 
     @Test
@@ -167,7 +167,7 @@ class StatsV2AccessTest {
     @Test
     void backlogTrendEndsWithTheOpenFindingsOfToday() {
         takeFindingSnapshotService.takeSnapshot();
-        StatsFilter lastMonth = new StatsFilter(LocalDate.now().minusDays(29), LocalDate.now(), null, null, null, null, null, null, null);
+        StatsFilter lastMonth = new StatsFilter(LocalDate.now().minusDays(29), LocalDate.now(), null, null, null, null, null, null, null, null, null);
 
         Trend trend = controller.trend(manager, lastMonth, Metric.BACKLOG, GroupBy.NONE);
 
@@ -178,7 +178,7 @@ class StatsV2AccessTest {
 
     @Test
     void backlogOfEveryBranchIsNotKept() {
-        StatsFilter allBranches = new StatsFilter(null, null, null, null, null, StatsFilter.BranchScope.ALL, null, null, null);
+        StatsFilter allBranches = new StatsFilter(null, null, null, null, null, StatsFilter.BranchScope.ALL, null, null, null, null, null);
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
                 () -> controller.trend(manager, allBranches, Metric.BACKLOG, GroupBy.NONE));
@@ -213,7 +213,7 @@ class StatsV2AccessTest {
 
     @Test
     void previousPeriodHasTheSameLengthAndEndsTheDayBefore() {
-        StatsFilter november = new StatsFilter(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), null, null, null, null, null, null, null);
+        StatsFilter november = new StatsFilter(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), null, null, null, null, null, null, null, null, null);
 
         Overview overview = controller.overview(admin, november);
 
@@ -230,7 +230,7 @@ class StatsV2AccessTest {
         assertTrue(controller.filters(principal).teams().isEmpty());
         assertEquals(0, controller.overview(principal, period()).open().total());
         assertTrue(controller.breakdown(principal, period(), Dimension.TEAM, Sort.RISK, 20).isEmpty());
-        assertEquals(0, controller.findings(principal, period(), FindingsMetric.OPEN, null, null, 0, 50).total());
+        assertEquals(0, controller.findings(principal, period(), FindingsMetric.OPEN, null, null, null, null, 0, 50).total());
     }
 
     private void assertNotFoundEverywhere(Principal principal, StatsFilter filter) {
@@ -241,7 +241,7 @@ class StatsV2AccessTest {
                 () -> controller.remediation(principal, filter),
                 () -> controller.sla(principal, filter, 10),
                 () -> controller.breakdown(principal, filter, Dimension.REPOSITORY, Sort.RISK, 10),
-                () -> controller.findings(principal, filter, FindingsMetric.OPEN, null, null, 0, 10));
+                () -> controller.findings(principal, filter, FindingsMetric.OPEN, null, null, null, null, 0, 10));
         for (Executable call : calls) {
             ResponseStatusException error = assertThrows(ResponseStatusException.class, call);
             assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
@@ -263,7 +263,7 @@ class StatsV2AccessTest {
     }
 
     private FindingsPage findings(Principal principal, StatsFilter filter, FindingsMetric metric) {
-        return controller.findings(principal, filter, metric, null, null, 0, 1);
+        return controller.findings(principal, filter, metric, null, null, null, null, 0, 1);
     }
 
     private List<BreakdownRow> breakdown(Principal principal, Dimension dimension) {
@@ -271,11 +271,11 @@ class StatsV2AccessTest {
     }
 
     private static StatsFilter period() {
-        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, null, null, null, null, null, null);
+        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, null, null, null, null, null, null, null, null);
     }
 
     private static StatsFilter filter(List<Long> teamIds, List<Long> repoIds) {
-        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, teamIds, repoIds, null, null, null, null);
+        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, teamIds, repoIds, null, null, null, null, null, null);
     }
 
     private Set<Long> reposOfTeams(Long... teamIds) {

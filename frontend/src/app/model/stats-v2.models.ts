@@ -2,9 +2,10 @@
 
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
 export type BranchScope = 'DEFAULT' | 'ALL';
+export type AssetType = 'CODE' | 'CLOUD';
 export type TrendMetric = 'BACKLOG' | 'INTRODUCED' | 'FIXED' | 'SUPPRESSED';
 export type TrendGroupBy = 'NONE' | 'SEVERITY' | 'SOURCE' | 'TEAM' | 'REPOSITORY';
-export type BreakdownDimension = 'TEAM' | 'REPOSITORY' | 'SOURCE' | 'SEVERITY' | 'VULNERABILITY' | 'COMPONENT';
+export type BreakdownDimension = 'TEAM' | 'REPOSITORY' | 'SOURCE' | 'SEVERITY' | 'VULNERABILITY' | 'COMPONENT' | 'CWE' | 'OWASP';
 export type BreakdownSort = 'RISK' | 'OPEN' | 'CRITICAL' | 'EXPLOITABLE' | 'BREACHED' | 'INTRODUCED' | 'FIXED' | 'MTTR' | 'REPOSITORIES';
 export type FindingsMetric = 'OPEN' | 'EXPLOITABLE' | 'BREACHED' | 'AT_RISK' | 'INTRODUCED' | 'FIXED' | 'SUPPRESSED';
 
@@ -20,11 +21,15 @@ export interface StatsFilter {
   sources: string[];
   severities: string[];
   exploitableOnly: boolean;
+  /** CODE counts the findings of repositories, CLOUD those of cloud subscriptions. */
+  assetType: AssetType;
+  subscriptionIds: number[];
 }
 
 export interface FilterOptions {
   teams: { id: number; name: string }[];
   repositories: { id: number; name: string; teamId: number }[];
+  cloudSubscriptions: { id: number; name: string; teamId: number }[];
   sources: string[];
   severities: Severity[];
 }
@@ -168,6 +173,8 @@ export interface BreakdownRow {
   key: string;
   label: string;
   teamName: string | null;
+  /** OWASP Top 10 2021 category (A01–A10, or NONE) of a CWE or OWASP row. */
+  owaspCategory: string | null;
   open: number;
   critical: number;
   high: number;
@@ -190,4 +197,60 @@ export interface DrillDown {
   filter: StatsFilter;
   vulnerabilityId?: number;
   componentId?: number;
+  cweId?: number;
+  owaspCategory?: string;
 }
+
+export interface ScannerCoverage {
+  scanner: string;
+  repositoriesScanned: number;
+  coveragePct: number | null;
+}
+
+export interface Coverage {
+  repositories: number;
+  scanners: ScannerCoverage[];
+  notScannedIn7Days: number;
+  notScannedIn30Days: number;
+  neverScanned: number;
+  volume: { bucket: string; scans: number; repositories: number }[];
+  stalest: { repositoryId: number; repositoryName: string; teamName: string; lastScan: string | null; daysSinceLastScan: number | null }[];
+}
+
+export interface AiTriage {
+  introduced: number;
+  verified: number;
+  verifiedPct: number | null;
+  truePositive: number;
+  falsePositive: number;
+  uncertain: number;
+  autoSuppressed: number;
+  confidence: { band: 'LOW' | 'MEDIUM' | 'HIGH'; verdicts: number }[];
+  bySource: { source: string; introduced: number; verified: number; truePositive: number; falsePositive: number; uncertain: number }[];
+}
+
+export interface SlaRule {
+  severity: Severity;
+  days: number;
+  atRiskDays: number;
+}
+
+export interface SlaPolicies {
+  global: SlaRule[];
+  teams: { teamId: number; teamName: string; rules: SlaRule[] }[];
+}
+
+/** OWASP Top 10 2021. */
+export const OWASP_CATEGORIES: Record<string, string> = {
+  A01: 'Broken access control',
+  A02: 'Cryptographic failures',
+  A03: 'Injection',
+  A04: 'Insecure design',
+  A05: 'Security misconfiguration',
+  A06: 'Vulnerable and outdated components',
+  A07: 'Identification and authentication failures',
+  A08: 'Software and data integrity failures',
+  A09: 'Security logging and monitoring failures',
+  A10: 'Server-side request forgery',
+  NONE: 'Not mapped to a category'
+};

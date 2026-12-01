@@ -16,6 +16,8 @@ import java.util.List;
  * @param granularity     length of a trend bucket; chosen from the length of the period when left out
  * @param branch          {@link BranchScope#DEFAULT} counts the default branch of each repository, ALL every branch
  * @param exploitableOnly counts only findings of vulnerabilities with a known exploit or a high EPSS percentile
+ * @param assetType       {@link AssetType#CODE} counts the findings of repositories (filtered by {@code repoIds}),
+ *                        CLOUD those of cloud subscriptions (filtered by {@code subscriptionIds}); branches are code only
  */
 public record StatsFilter(
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -26,13 +28,17 @@ public record StatsFilter(
         BranchScope branch,
         List<Finding.Source> sources,
         List<Finding.Severity> severities,
-        Boolean exploitableOnly) {
+        Boolean exploitableOnly,
+        AssetType assetType,
+        List<Long> subscriptionIds) {
 
     static final int DEFAULT_PERIOD_DAYS = 90;
 
     public enum Granularity { DAY, WEEK, MONTH }
 
     public enum BranchScope { DEFAULT, ALL }
+
+    public enum AssetType { CODE, CLOUD }
 
     public StatsFilter {
         to = to != null ? to : LocalDate.now();
@@ -46,10 +52,12 @@ public record StatsFilter(
         sources = sources != null ? List.copyOf(sources) : List.of();
         severities = severities != null ? List.copyOf(severities) : List.of();
         exploitableOnly = exploitableOnly != null && exploitableOnly;
+        assetType = assetType != null ? assetType : AssetType.CODE;
+        subscriptionIds = subscriptionIds != null ? List.copyOf(subscriptionIds) : List.of();
     }
 
     /** No filters at all: the defaults. */
     public static StatsFilter defaults() {
-        return new StatsFilter(null, null, null, null, null, null, null, null, null);
+        return new StatsFilter(null, null, null, null, null, null, null, null, null, null, null);
     }
 }

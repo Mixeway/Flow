@@ -1,6 +1,7 @@
 package io.mixeway.mixewayflowapi.api.stats.v2;
 
 import io.mixeway.mixewayflowapi.api.stats.scope.StatsAccessScope;
+import io.mixeway.mixewayflowapi.db.entity.CloudSubscription;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.db.entity.Team;
 import io.mixeway.mixewayflowapi.domain.finding.FindingSql;
@@ -20,45 +21,59 @@ import java.util.stream.Collectors;
 
 /**
  * The filters of a request applied to what the user may see. Every statistic builds its SQL from the fragments
- * here, so the repositories outside the user's scope never enter a query: not in totals, rankings or drill-downs.
+ * here, so the repositories and cloud subscriptions outside the user's scope never enter a query: not in totals,
+ * rankings or drill-downs.
  *
- * <p>Queries over findings start with {@link #findingFrom()} and filter with {@link #findingWhere()}; they
- * may use the aliases {@code f} (finding), {@code cr} (repository), {@code t} (team), {@code v}
- * (vulnerability) and {@code sla} (the finding's SLA). Queries over the daily snapshot use
- * {@link #snapshotFrom()} and {@link #snapshotWhere()} with {@code s}, {@code cr} and {@code t}.
+ * <p>The findings counted belong either to repositories or to cloud subscriptions ({@link StatsFilter.AssetType}).
+ * Either way the asset a finding belongs to is joined as {@code cr}, with its {@code id}, {@code name} and
+ * {@code team_id}, so one query serves both. Queries over findings start with {@link #findingFrom()} and filter
+ * with {@link #findingWhere()}; they may use the aliases {@code f} (finding), {@code cr} (repository or cloud
+ * subscription), {@code t} (team), {@code v} (vulnerability) and {@code sla} (the finding's SLA). Queries over the
+ * daily snapshot use {@link #snapshotFrom()} and {@link #snapshotWhere()} with {@code s}, {@code cr} and {@code t}.
  */
 final class StatsQuery {
 
     static final long MAX_PERIOD_DAYS = 3 * 366;
 
     private final StatsFilter filter;
-    /** The repositories to count, or null when every repository of the platform counts. */
-    private final Set<Long> repoIds;
+    private final boolean cloud;
+    /** The repositories or subscriptions to count, or null when every one of the platform counts. */
+    private final Set<Long> assetIds;
     private final List<CodeRepo> repos;
+    private final List<CloudSubscription> subscriptions;
     private final List<Team> teams;
     private final LocalDateTime now;
 
-    private StatsQuery(StatsFilter filter, Set<Long> repoIds, List<CodeRepo> repos, List<Team> teams, LocalDateTime now) {
+    private StatsQuery(StatsFilter filter, Set<Long> assetIds, List<CodeRepo> repos, List<CloudSubscription> subscriptions,
+                       List<Team> teams, LocalDateTime now) {
         this.filter = filter;
-        this.repoIds = repoIds;
+        this.cloud = filter.assetType() == StatsFilter.AssetType.CLOUD;
+        this.assetIds = assetIds;
         this.repos = repos;
+        this.subscriptions = subscriptions;
         this.teams = teams;
         this.now = now;
     }
 
     /**
-     * @throws ResponseStatusException 404 when the filter names a team or repository outside the scope, answered
-     *                                 exactly like one that does not exist; 400 when the period is not valid
+     * @throws ResponseStatusException 404 when the filter names a team, repository or subscription outside the scope,
+     *                                 answered exactly like one that does not exist; 400 when the filter does not
+     *                                 make sense
      */
     static StatsQuery of(StatsAccessScope scope, StatsFilter filter) {
         if (filter.from().isAfter(filter.to())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The period starts after it ends");
+            throw badRequest("The period starts after it ends");
         }
         if (ChronoUnit.DAYS.between(filter.from(), filter.to()) >= MAX_PERIOD_DAYS) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The period is longer than three years");
+            throw badRequest("The period is longer than three years");
+        }
+        boolean cloud = filter.assetType() == StatsFilter.AssetType.CLOUD;
+        if (cloud && !filter.repoIds().isEmpty() || !cloud && !filter.subscriptionIds().isEmpty()) {
+            throw badRequest("Repositories go with code findings, subscriptions with cloud findings");
         }
         List<Team> teams = scope.teams();
         List<CodeRepo> repos = scope.repos();
+        List<CloudSubscription> subscriptions = scope.subscriptions();
         boolean restricted = !scope.wholePlatform();
 
         if (!filter.teamIds().isEmpty()) {
@@ -69,11 +84,11 @@ final class StatsQuery {
             Set<Long> chosen = new HashSet<>(filter.teamIds());
             teams = teams.stream().filter(team -> chosen.contains(team.getId())).toList();
             repos = repos.stream().filter(repo -> chosen.contains(repo.getTeam().getId())).toList();
+            subscriptions = subscriptions.stream().filter(subscription -> chosen.contains(subscription.getTeam().getId())).toList();
             restricted = true;
         }
         if (!filter.repoIds().isEmpty()) {
-            Set<Long> visibleRepos = scope.repoIds();
-            if (!visibleRepos.containsAll(filter.repoIds())) {
+            if (!scope.repoIds().containsAll(filter.repoIds())) {
                 throw notFound();
             }
             Set<Long> chosen = new HashSet<>(filter.repoIds());
@@ -82,25 +97,54 @@ final class StatsQuery {
             teams = teams.stream().filter(team -> teamsOfRepos.contains(team.getId())).toList();
             restricted = true;
         }
-        Set<Long> repoIds = restricted ? repos.stream().map(CodeRepo::getId).collect(Collectors.toSet()) : null;
-        return new StatsQuery(filter, repoIds, repos, teams, LocalDateTime.now());
+        if (!filter.subscriptionIds().isEmpty()) {
+            if (!scope.subscriptionIds().containsAll(filter.subscriptionIds())) {
+                throw notFound();
+            }
+            Set<Long> chosen = new HashSet<>(filter.subscriptionIds());
+            subscriptions = subscriptions.stream().filter(subscription -> chosen.contains(subscription.getId())).toList();
+            Set<Long> teamsOfSubscriptions = subscriptions.stream().map(subscription -> subscription.getTeam().getId()).collect(Collectors.toSet());
+            teams = teams.stream().filter(team -> teamsOfSubscriptions.contains(team.getId())).toList();
+            restricted = true;
+        }
+        Set<Long> assetIds = !restricted ? null : cloud
+                ? subscriptions.stream().map(CloudSubscription::getId).collect(Collectors.toSet())
+                : repos.stream().map(CodeRepo::getId).collect(Collectors.toSet());
+        return new StatsQuery(filter, assetIds, repos, subscriptions, teams, LocalDateTime.now());
     }
 
     private static ResponseStatusException notFound() {
         return new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
 
+    private static ResponseStatusException badRequest(String reason) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+    }
+
     StatsFilter filter() {
         return filter;
     }
 
-    /** No repository is left to count: every statistic is empty. */
+    boolean cloud() {
+        return cloud;
+    }
+
+    /** No repository or subscription is left to count: every statistic is empty. */
     boolean isEmpty() {
-        return repos.isEmpty();
+        return assetCount() == 0;
+    }
+
+    /** The repositories or cloud subscriptions counted. */
+    int assetCount() {
+        return cloud ? subscriptions.size() : repos.size();
     }
 
     List<CodeRepo> repos() {
         return repos.stream().sorted(Comparator.comparing(CodeRepo::getName)).toList();
+    }
+
+    List<CloudSubscription> subscriptions() {
+        return subscriptions.stream().sorted(Comparator.comparing(CloudSubscription::getName)).toList();
     }
 
     List<Team> teams() {
@@ -130,29 +174,39 @@ final class StatsQuery {
         return filter.from().minusDays(1);
     }
 
+    /** Only the default branch of each repository counts. */
     boolean defaultBranchOnly() {
-        return filter.branch() == StatsFilter.BranchScope.DEFAULT;
+        return !cloud && filter.branch() == StatsFilter.BranchScope.DEFAULT;
     }
 
-    /** Findings with their repository, team, vulnerability and SLA. */
+    /** The daily snapshot holds what this query counts: cloud findings, or code findings of default branches. */
+    boolean snapshotAvailable() {
+        return cloud || defaultBranchOnly();
+    }
+
+    /** Findings with their repository or subscription, team, vulnerability and SLA. */
     String findingFrom() {
         return "FROM finding f " + findingJoins();
     }
 
     /** The joins of {@link #findingFrom()} for a query that reaches the finding {@code f} another way. */
     String findingJoins() {
-        return """
-            JOIN coderepo cr ON cr.id = f.coderepo_id
+        String asset = cloud
+                ? "JOIN cloud_subscription cr ON cr.id = f.cloud_subscription_id"
+                : "JOIN coderepo cr ON cr.id = f.coderepo_id";
+        return asset + """
+
             JOIN team t ON t.id = cr.team_id
             JOIN vulnerability v ON v.id = f.vulnerability_id
             """ + FindingSql.slaJoin("cr.team_id");
     }
 
     String findingWhere() {
+        String assetColumn = cloud ? "f.cloud_subscription_id" : "f.coderepo_id";
         List<String> conditions = new ArrayList<>();
-        conditions.add("f.coderepo_id IS NOT NULL");
-        if (repoIds != null) {
-            conditions.add("f.coderepo_id IN (:repoIds)");
+        conditions.add(assetColumn + " IS NOT NULL");
+        if (assetIds != null) {
+            conditions.add(assetColumn + " IN (:assetIds)");
         }
         if (defaultBranchOnly()) {
             conditions.add("f.coderepo_branch_id = cr.default_branch_id");
@@ -169,20 +223,25 @@ final class StatsQuery {
         return "WHERE " + String.join(" AND ", conditions);
     }
 
-    /** Snapshot rows of repositories with their repository and team. The snapshot holds default branches only. */
+    /** Limits a query over another table to the repositories in scope; {@code column} holds the repository id. */
+    String repoRestriction(String column) {
+        return assetIds == null ? "TRUE" : column + " IN (:assetIds)";
+    }
+
+    /** Snapshot rows with their repository or subscription, and team. */
     String snapshotFrom() {
-        return """
-            FROM finding_daily_snapshot s
-            JOIN coderepo cr ON cr.id = s.coderepo_id
-            JOIN team t ON t.id = cr.team_id
-            """;
+        String asset = cloud
+                ? "JOIN cloud_subscription cr ON cr.id = s.cloud_subscription_id"
+                : "JOIN coderepo cr ON cr.id = s.coderepo_id";
+        return "FROM finding_daily_snapshot s " + asset + " JOIN team t ON t.id = cr.team_id ";
     }
 
     String snapshotWhere() {
+        String assetColumn = cloud ? "s.cloud_subscription_id" : "s.coderepo_id";
         List<String> conditions = new ArrayList<>();
-        conditions.add("s.coderepo_id IS NOT NULL");
-        if (repoIds != null) {
-            conditions.add("s.coderepo_id IN (:repoIds)");
+        conditions.add(assetColumn + " IS NOT NULL");
+        if (assetIds != null) {
+            conditions.add(assetColumn + " IN (:assetIds)");
         }
         if (!filter.sources().isEmpty()) {
             conditions.add("s.source IN (:sources)");
@@ -193,13 +252,18 @@ final class StatsQuery {
         return "WHERE " + String.join(" AND ", conditions);
     }
 
+    /** Snapshot rows of the kind of asset counted, for the latest-snapshot lookups. */
+    String snapshotAssetColumn() {
+        return cloud ? "cloud_subscription_id" : "coderepo_id";
+    }
+
     /** The snapshot column holding the findings this query counts. */
     String snapshotOpenColumn() {
         return filter.exploitableOnly() ? "s.exploitable_open" : "s.open_count";
     }
 
     /**
-     * Parameters of every fragment: {@code repoIds}, {@code sources}, {@code severities}, {@code now}, the period
+     * Parameters of every fragment: {@code assetIds}, {@code sources}, {@code severities}, {@code now}, the period
      * as {@code periodStart}/{@code periodEnd} and {@code fromDate}/{@code toDate}.
      */
     MapSqlParameterSource params() {
@@ -211,8 +275,8 @@ final class StatsQuery {
                 .addValue("periodEnd", periodEnd())
                 .addValue("fromDate", filter.from())
                 .addValue("toDate", filter.to());
-        if (repoIds != null) {
-            params.addValue("repoIds", repoIds);
+        if (assetIds != null) {
+            params.addValue("assetIds", assetIds);
         }
         return params;
     }

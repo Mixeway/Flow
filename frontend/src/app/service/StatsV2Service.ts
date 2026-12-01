@@ -3,10 +3,13 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
+  AiTriage,
   Aging,
   BreakdownDimension,
   BreakdownRow,
   BreakdownSort,
+  Coverage,
+  DrillDown,
   FilterOptions,
   FindingsMetric,
   FindingsPage,
@@ -56,17 +59,48 @@ export class StatsV2Service {
     return this.get<BreakdownRow[]>('breakdown', filter, { dimension, sort, limit });
   }
 
-  findings(filter: StatsFilter, metric: FindingsMetric, page: number, size: number,
-           vulnerabilityId?: number, componentId?: number): Observable<FindingsPage> {
-    return this.get<FindingsPage>('findings', filter, { metric, page, size, vulnerabilityId, componentId });
+  findings(drill: DrillDown, page: number, size: number): Observable<FindingsPage> {
+    return this.get<FindingsPage>('findings', drill.filter, { ...this.narrowing(drill), page, size });
+  }
+
+  coverage(filter: StatsFilter, limit = 20): Observable<Coverage> {
+    return this.get<Coverage>('coverage', filter, { limit });
+  }
+
+  aiTriage(filter: StatsFilter): Observable<AiTriage> {
+    return this.get<AiTriage>('ai-triage', filter);
+  }
+
+  /** The findings of a drill-down, every page at once, as a CSV file. */
+  findingsCsv(drill: DrillDown): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/findings.csv`,
+      { params: this.params(drill.filter, this.narrowing(drill)), withCredentials: true, responseType: 'blob' });
+  }
+
+  breakdownCsv(filter: StatsFilter, dimension: BreakdownDimension, sort: BreakdownSort): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/breakdown.csv`,
+      { params: this.params(filter, { dimension, sort }), withCredentials: true, responseType: 'blob' });
+  }
+
+  private narrowing(drill: DrillDown): Record<string, string | number | undefined> {
+    return { metric: drill.metric, vulnerabilityId: drill.vulnerabilityId, componentId: drill.componentId,
+      cweId: drill.cweId, owaspCategory: drill.owaspCategory };
   }
 
   private get<T>(path: string, filter: StatsFilter, extra: Record<string, string | number | undefined> = {}): Observable<T> {
+    return this.http.get<T>(`${this.baseUrl}/${path}`, { params: this.params(filter, extra), withCredentials: true });
+  }
+
+  private params(filter: StatsFilter, extra: Record<string, string | number | undefined> = {}): HttpParams {
     let params = new HttpParams()
       .set('from', filter.from)
       .set('to', filter.to)
       .set('branch', filter.branch)
-      .set('exploitableOnly', String(filter.exploitableOnly));
+      .set('exploitableOnly', String(filter.exploitableOnly))
+      .set('assetType', filter.assetType);
+    if (filter.subscriptionIds.length) {
+      params = params.set('subscriptionIds', filter.subscriptionIds.join(','));
+    }
     if (filter.teamIds.length) {
       params = params.set('teamIds', filter.teamIds.join(','));
     }
@@ -84,6 +118,6 @@ export class StatsV2Service {
         params = params.set(key, String(value));
       }
     }
-    return this.http.get<T>(`${this.baseUrl}/${path}`, { params, withCredentials: true });
+    return params;
   }
 }

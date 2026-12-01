@@ -41,7 +41,7 @@ class StatsTrendService {
 
     Trend trend(StatsQuery query, Metric metric, GroupBy groupBy) {
         StatsFilter filter = query.filter();
-        if (metric == Metric.BACKLOG && !query.defaultBranchOnly()) {
+        if (metric == Metric.BACKLOG && !query.snapshotAvailable()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "The backlog history holds the default branch of each repository only");
         }
@@ -124,7 +124,7 @@ class StatsTrendService {
         };
     }
 
-    private static LocalDate next(LocalDate bucket, StatsFilter.Granularity granularity) {
+    static LocalDate next(LocalDate bucket, StatsFilter.Granularity granularity) {
         return switch (granularity) {
             case DAY -> bucket.plusDays(1);
             case WEEK -> bucket.plusWeeks(1);

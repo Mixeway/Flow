@@ -14,7 +14,8 @@ public final class StatsV2Dtos {
     /** Severity of the rows that cover every severity. */
     public static final String ALL_SEVERITIES = "ALL";
 
-    public record FilterOptions(List<Option> teams, List<RepositoryOption> repositories,
+    /** {@code cloudSubscriptions} use the same shape as repositories: id, name and team. */
+    public record FilterOptions(List<Option> teams, List<RepositoryOption> repositories, List<RepositoryOption> cloudSubscriptions,
                                 List<String> sources, List<String> severities) {
     }
 
@@ -28,6 +29,7 @@ public final class StatsV2Dtos {
      * @param open              open findings now
      * @param current           what happened in the period
      * @param previous          what happened in the period of the same length before it
+     * @param repositories      repositories counted, or cloud subscriptions when the filter counts cloud findings
      * @param openAtPeriodStart open findings when the period started, from the daily snapshot; null when there is
      *                          no snapshot that early or the filter counts branches the snapshot does not hold
      */
@@ -98,10 +100,11 @@ public final class StatsV2Dtos {
     }
 
     /**
-     * One team, repository, source, severity, vulnerability or component. The open counts are of now, the
-     * introduced and fixed counts and the MTTR of the period.
+     * One team, repository, source, severity, vulnerability, component, CWE or OWASP category. The open counts are of
+     * now, the introduced and fixed counts and the MTTR of the period. A finding with several CWEs counts in each of
+     * their rows. {@code owaspCategory} is the OWASP Top 10 2021 category (A01–A10) of a CWE or OWASP row.
      */
-    public record BreakdownRow(String key, String label, String teamName, long open, long critical, long high,
+    public record BreakdownRow(String key, String label, String teamName, String owaspCategory, long open, long critical, long high,
                                long medium, long low, long exploitable, long breached, double riskScore,
                                long affectedRepositories, long introduced, long fixed, Double mttrDays) {
     }
@@ -113,5 +116,47 @@ public final class StatsV2Dtos {
     }
 
     public record FindingsPage(long total, int page, int size, List<FindingRow> items) {
+    }
+
+    /**
+     * Whether the scanners run on the repositories in scope.
+     *
+     * @param scanners          per scanner, the repositories it scanned in the period
+     * @param notScannedIn7Days repositories whose last scan is more than 7 days old, or that were never scanned
+     * @param neverScanned      repositories without any scan
+     * @param stalest           the repositories scanned longest ago (never scanned first)
+     */
+    public record Coverage(int repositories, List<ScannerCoverage> scanners, long notScannedIn7Days,
+                           long notScannedIn30Days, long neverScanned, List<ScanVolumePoint> volume,
+                           List<RepositoryScan> stalest) {
+    }
+
+    /** {@code coveragePct} is the share of the repositories in scope the scanner scanned in the period. */
+    public record ScannerCoverage(String scanner, long repositoriesScanned, Double coveragePct) {
+    }
+
+    public record ScanVolumePoint(LocalDate bucket, long scans, long repositories) {
+    }
+
+    public record RepositoryScan(long repositoryId, String repositoryName, String teamName, LocalDateTime lastScan,
+                                 Long daysSinceLastScan) {
+    }
+
+    /**
+     * What the AI verification said about the findings first found in the period.
+     *
+     * @param autoSuppressed findings the AI judged false positive that are suppressed as such
+     */
+    public record AiTriage(long introduced, long verified, Double verifiedPct, long truePositive, long falsePositive,
+                           long uncertain, long autoSuppressed, List<AiConfidenceBand> confidence,
+                           List<AiSourceRow> bySource) {
+    }
+
+    /** Verdicts by how sure the AI was: below 0.5, 0.5 to 0.8, 0.8 and above. */
+    public record AiConfidenceBand(String band, long verdicts) {
+    }
+
+    public record AiSourceRow(String source, long introduced, long verified, long truePositive, long falsePositive,
+                              long uncertain) {
     }
 }

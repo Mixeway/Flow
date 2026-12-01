@@ -14,7 +14,10 @@
     <c-tabs-list variant="underline-border" class="stats-tabs">
       <button cTab itemKey="overview">Overview</button>
       <button cTab itemKey="remediation">Remediation &amp; SLA</button>
-      <button cTab itemKey="teams">Teams &amp; repositories</button>
+      <button cTab itemKey="teams">Teams &amp; {{ filter?.assetType === 'CLOUD' ? 'subscriptions' : 'repositories' }}</button>
+      <button cTab itemKey="vulnerabilities">Vulnerabilities</button>
+      <button cTab itemKey="coverage">Scan coverage</button>
+      <button cTab itemKey="ai">AI triage</button>
     </c-tabs-list>
     <c-tabs-content>
       <c-tab-panel itemKey="overview">
@@ -26,8 +29,19 @@
                                    (drill)="drillDown = $event"></app-stats-remediation-tab>
       </c-tab-panel>
       <c-tab-panel itemKey="teams">
-        <app-stats-teams-tab *ngIf="filter && tab === 'teams'" [filter]="filter" [theme]="theme"
-                             (drill)="drillDown = $event" (narrow)="narrow($event)"></app-stats-teams-tab>
+        <app-stats-rankings-tab *ngIf="filter && tab === 'teams'" [filter]="filter" [theme]="theme" [rankings]="teamRankings"
+                                (drill)="drillDown = $event" (narrow)="narrow($event)"></app-stats-rankings-tab>
+      </c-tab-panel>
+      <c-tab-panel itemKey="vulnerabilities">
+        <app-stats-rankings-tab *ngIf="filter && tab === 'vulnerabilities'" [filter]="filter" [theme]="theme" [rankings]="findingRankings"
+                                (drill)="drillDown = $event" (narrow)="narrow($event)"></app-stats-rankings-tab>
+      </c-tab-panel>
+      <c-tab-panel itemKey="coverage">
+        <app-stats-coverage-tab *ngIf="filter && tab === 'coverage'" [filter]="filter" [theme]="theme"></app-stats-coverage-tab>
+      </c-tab-panel>
+      <c-tab-panel itemKey="ai">
+        <app-stats-ai-triage-tab *ngIf="filter && tab === 'ai'" [filter]="filter" [theme]="theme"
+                                 (drill)="drillDown = $event"></app-stats-ai-triage-tab>
       </c-tab-panel>
     </c-tabs-content>
   </c-tabs>

@@ -536,6 +536,78 @@
     &.severity-low::before { background: var(--stats-sev-low); }
   }
 
+  // ─── Meter list ─────────────────────────────────────────────
+  .meter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .meter-row {
+    display: grid;
+    grid-template-columns: 120px 1fr 120px;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .meter-name {
+    font-weight: 600;
+  }
+
+  .meter {
+    display: block;
+    height: 8px;
+    border-radius: 4px;
+    // The unfilled track is a lighter step of the fill's own blue.
+    background: color-mix(in srgb, var(--cui-primary) 15%, transparent);
+    overflow: hidden;
+  }
+
+  .meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+  }
+
+  .meter-value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .owasp-tag {
+    margin-left: 0.4rem;
+    padding: 0 0.3rem;
+    border: 1px solid var(--cui-border-color);
+    border-radius: 4px;
+  }
+
+  // ─── SLA editor ─────────────────────────────────────────────
+  .sla-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+
+    .stats-table {
+      max-width: 640px;
+    }
+  }
+
+  .sla-editor-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .view-toggle.primary {
+    background: var(--cui-primary);
+    border-color: var(--cui-primary);
+    color: #fff;
+  }
+
+  .footer-spacer {
+    flex: 1;
+  }
+
   // ─── Segmented bar ──────────────────────────────────────────
   .segmented-bar {
     display: flex;

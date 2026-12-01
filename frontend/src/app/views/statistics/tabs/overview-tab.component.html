@@ -2,7 +2,8 @@
 <div class="stats-loading" *ngIf="loading && !data">Loading statistics…</div>
 
 <div class="stats-tab" *ngIf="data as d" [class.refreshing]="loading">
-  <p class="stats-period">{{ periodLabel }} · {{ d.overview.repositories }} repositor{{ d.overview.repositories === 1 ? 'y' : 'ies' }}</p>
+  <p class="stats-period">{{ periodLabel }} · {{ d.overview.repositories }}
+    {{ filter.assetType === 'CLOUD' ? 'cloud subscription' + (d.overview.repositories === 1 ? '' : 's') : 'repositor' + (d.overview.repositories === 1 ? 'y' : 'ies') }}</p>
 
   <div class="stat-grid">
     <app-stat-tile label="Open findings" [value]="d.overview.open.total" [previous]="d.overview.openAtPeriodStart"
@@ -34,7 +35,7 @@
     <header class="stats-card-header">
       <div>
         <h3>Open findings by severity</h3>
-        <p class="stats-card-subtitle">Now, {{ filter.branch === 'DEFAULT' ? 'default branches' : 'all branches' }}</p>
+        <p class="stats-card-subtitle">Now{{ filter.assetType === 'CLOUD' ? '' : (filter.branch === 'DEFAULT' ? ', default branches' : ', all branches') }}</p>
       </div>
     </header>
     <div class="stats-card-body">
@@ -45,7 +46,7 @@
   <div class="card-grid two">
     <app-chart-card title="Backlog" type="line" [data]="backlogChart" [options]="lineChartOptions" [height]="280"
                     subtitle="Open findings at the end of each day, week or month"
-                    [emptyText]="filter.branch === 'DEFAULT' ? 'No snapshot of the backlog in this period yet.' : 'The backlog history holds default branches only. Choose “Default branch” to see it.'"
+                    [emptyText]="filter.branch === 'DEFAULT' || filter.assetType === 'CLOUD' ? 'No snapshot of the backlog in this period yet.' : 'The backlog history holds default branches only. Choose “Default branch” to see it.'"
                     [note]="backlogNote">
       <select card-actions class="filter-input small" aria-label="Group the backlog by" [ngModel]="backlogGroup"
               (ngModelChange)="changeBacklogGroup($event)" [disabled]="filter.branch !== 'DEFAULT'">
@@ -62,13 +63,14 @@
   <section class="stats-card">
     <header class="stats-card-header">
       <div>
-        <h3>Riskiest repositories</h3>
-        <p class="stats-card-subtitle">Click a count to see its findings, a name to focus the page on that repository</p>
+        <h3>Riskiest {{ filter.assetType === 'CLOUD' ? 'cloud subscriptions' : 'repositories' }}</h3>
+        <p class="stats-card-subtitle">Click a count to see its findings, a name to focus the page on it</p>
       </div>
     </header>
     <app-ranking-table [rows]="d.riskiest" dimension="REPOSITORY" [sort]="riskSort" [theme]="theme"
-                       nameLabel="Repository" [showTeam]="true" [narrowable]="true"
+                       [nameLabel]="filter.assetType === 'CLOUD' ? 'Subscription' : 'Repository'" [showTeam]="true" [narrowable]="true"
+                       [cloud]="filter.assetType === 'CLOUD'"
                        (sortChange)="changeRiskSort($event)" (drill)="openRepository($event)"
-                       (narrow)="narrow.emit({ repoIds: [+$event.key] })"></app-ranking-table>
+                       (narrow)="focusRepository($event)"></app-ranking-table>
   </section>
 </div>

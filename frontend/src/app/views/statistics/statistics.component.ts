@@ -16,11 +16,13 @@ import { FilterBarComponent, FilterChange, periodOf, RangePreset } from './compo
 import { FindingsDrilldownComponent } from './components/findings-drilldown.component';
 import { OverviewTabComponent } from './tabs/overview-tab.component';
 import { RemediationTabComponent } from './tabs/remediation-tab.component';
-import { TeamsTabComponent } from './tabs/teams-tab.component';
+import { RANKINGS_OF_FINDINGS, RANKINGS_OF_TEAMS, RankingsTabComponent } from './tabs/rankings-tab.component';
+import { CoverageTabComponent } from './tabs/coverage-tab.component';
+import { AiTriageTabComponent } from './tabs/ai-triage-tab.component';
 
-type Tab = 'overview' | 'remediation' | 'teams';
+type Tab = 'overview' | 'remediation' | 'teams' | 'vulnerabilities' | 'coverage' | 'ai';
 
-const TABS: Tab[] = ['overview', 'remediation', 'teams'];
+const TABS: Tab[] = ['overview', 'remediation', 'teams', 'vulnerabilities', 'coverage', 'ai'];
 const RANGES: RangePreset[] = ['30d', '90d', '180d', '365d', 'custom'];
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -33,7 +35,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
   selector: 'app-statistics',
   standalone: true,
   imports: [NgIf, RouterLink, TabsComponent, TabsListComponent, TabDirective, TabsContentComponent, TabPanelComponent,
-    FilterBarComponent, FindingsDrilldownComponent, OverviewTabComponent, RemediationTabComponent, TeamsTabComponent],
+    FilterBarComponent, FindingsDrilldownComponent, OverviewTabComponent, RemediationTabComponent, RankingsTabComponent,
+    CoverageTabComponent, AiTriageTabComponent],
   templateUrl: './statistics.component.html',
   styleUrls: ['./statistics.component.scss'],
   encapsulation: ViewEncapsulation.None
@@ -45,6 +48,8 @@ export class StatisticsComponent implements OnInit {
   options: FilterOptions | null = null;
   theme: StatsTheme = currentTheme();
   drillDown: DrillDown | null = null;
+  readonly teamRankings = RANKINGS_OF_TEAMS;
+  readonly findingRankings = RANKINGS_OF_FINDINGS;
 
   constructor(private route: ActivatedRoute, private router: Router, private statsService: StatsV2Service,
               private destroyRef: DestroyRef) {}
@@ -52,7 +57,7 @@ export class StatisticsComponent implements OnInit {
   ngOnInit(): void {
     this.statsService.filters().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: options => this.options = options,
-      error: () => this.options = { teams: [], repositories: [], sources: [], severities: [] }
+      error: () => this.options = { teams: [], repositories: [], cloudSubscriptions: [], sources: [], severities: [] }
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => this.read(params));
     const stop = onThemeChange(() => this.theme = currentTheme());
@@ -81,8 +86,16 @@ export class StatisticsComponent implements OnInit {
       branch: params.get('branch') === 'ALL' ? 'ALL' : 'DEFAULT',
       severities: list(params.get('severity')),
       sources: list(params.get('source')),
-      exploitableOnly: params.get('exploitable') === 'true'
+      exploitableOnly: params.get('exploitable') === 'true',
+      assetType: params.get('asset') === 'cloud' ? 'CLOUD' : 'CODE',
+      subscriptionIds: ids(params.get('subscriptions'))
     };
+    if (filter.assetType === 'CLOUD') {
+      filter.repoIds = [];
+      filter.branch = 'DEFAULT';
+    } else {
+      filter.subscriptionIds = [];
+    }
     // A new filter object makes every tab load again; switching tabs alone must not.
     if (JSON.stringify(filter) !== JSON.stringify(this.filter)) {
       this.filter = filter;
@@ -100,7 +113,9 @@ export class StatisticsComponent implements OnInit {
       branch: filter.branch === 'ALL' ? 'ALL' : null,
       severity: filter.severities.length ? filter.severities.join(',') : null,
       source: filter.sources.length ? filter.sources.join(',') : null,
-      exploitable: filter.exploitableOnly ? 'true' : null
+      exploitable: filter.exploitableOnly ? 'true' : null,
+      asset: filter.assetType === 'CLOUD' ? 'cloud' : null,
+      subscriptions: filter.subscriptionIds.length ? filter.subscriptionIds.join(',') : null
     });
   }
 

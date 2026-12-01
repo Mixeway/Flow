@@ -411,7 +411,8 @@ public class CreateFindingService {
                                     null,
                                     null,
                                     null,
-                                    null
+                                    null,
+                                    query.getCwe() != null ? List.of(query.getCwe()) : null
                             );
                             return new Finding(
                                     vulnerability,
@@ -611,7 +612,8 @@ public class CreateFindingService {
                     mapSeverity(vuln.getSeverity()),
                     epssProbability,
                     epssPercentile,
-                    hasExploit
+                    hasExploit,
+                    vuln.getCwes() != null ? vuln.getCwes().stream().map(GrypeReport.Cwe::getCwe).toList() : null
             );
 
             Hibernate.initialize(vulnerability.getComponents());
@@ -641,7 +643,7 @@ public class CreateFindingService {
 
     private List<Finding> mapItemsToFindings(List<Item> items, CodeRepoBranch codeRepoBranch, CodeRepo codeRepo, Finding.Severity severity) {
         return items.stream().map(item -> {
-            Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(item.getTitle(), item.getDescription(), null, item.getDocumentationUrl(), null, null, null, null);
+            Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(item.getTitle(), item.getDescription(), null, item.getDocumentationUrl(), null, null, null, null, item.getCweIds());
             Finding finding = new Finding(
                     vulnerability,
                     null,

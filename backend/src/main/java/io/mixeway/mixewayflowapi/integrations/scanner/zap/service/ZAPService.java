@@ -769,7 +769,8 @@ public class ZAPService {
                                 null,
                                 null,
                                 null,
-                                null
+                                null,
+                                alert.getCweId() != null ? java.util.List.of(alert.getCweId()) : null
                         );
 
                         // Get the first instance URI as location

@@ -28,6 +28,7 @@ class StatsMetricsService {
         return new FilterOptions(
                 query.teams().stream().map(team -> new Option(team.getId(), team.getName())).toList(),
                 query.repos().stream().map(repo -> new RepositoryOption(repo.getId(), repo.getName(), repo.getTeam().getId())).toList(),
+                query.subscriptions().stream().map(subscription -> new RepositoryOption(subscription.getId(), subscription.getName(), subscription.getTeam().getId())).toList(),
                 Arrays.stream(Finding.Source.values()).map(Enum::name).toList(),
                 StatsSql.SEVERITIES);
     }
@@ -44,7 +45,7 @@ class StatsMetricsService {
         MapSqlParameterSource previous = query.params()
                 .addValue("periodStart", previousFrom.atStartOfDay())
                 .addValue("periodEnd", previousTo.plusDays(1).atStartOfDay());
-        return new Overview(filter.from(), filter.to(), previousFrom, previousTo, query.repos().size(),
+        return new Overview(filter.from(), filter.to(), previousFrom, previousTo, query.assetCount(),
                 openState(query), flow(query, query.params()), flow(query, previous), openAtPeriodStart(query));
     }
 
@@ -97,19 +98,19 @@ class StatsMetricsService {
     }
 
     private Long openAtPeriodStart(StatsQuery query) {
-        if (!query.defaultBranchOnly()) {
+        if (!query.snapshotAvailable()) {
             return null;
         }
         String sql = "SELECT sum(" + query.snapshotOpenColumn() + ") " + query.snapshotFrom() + query.snapshotWhere()
                 + " AND s.snapshot_date = (SELECT max(snapshot_date) FROM finding_daily_snapshot"
-                + " WHERE coderepo_id IS NOT NULL AND snapshot_date <= :fromDate)";
+                + " WHERE " + query.snapshotAssetColumn() + " IS NOT NULL AND snapshot_date <= :fromDate)";
         Long open = jdbcTemplate.queryForObject(sql, query.params(), Long.class);
         if (open != null) {
             return open;
         }
         // No row of the repositories on that day: a snapshot taken then counts them as having none open.
         Integer snapshots = jdbcTemplate.queryForObject("SELECT count(*) FROM finding_daily_snapshot "
-                + "WHERE coderepo_id IS NOT NULL AND snapshot_date <= :fromDate", query.params(), Integer.class);
+                + "WHERE " + query.snapshotAssetColumn() + " IS NOT NULL AND snapshot_date <= :fromDate", query.params(), Integer.class);
         return snapshots != null && snapshots > 0 ? 0L : null;
     }
 

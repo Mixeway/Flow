@@ -13,6 +13,7 @@ import {
 import { DrillDown, FindingsPage } from '../../../model/stats-v2.models';
 import { StatsV2Service } from '../../../service/StatsV2Service';
 import { formatCount, formatDate, humanize } from '../stats-format';
+import { saveFile } from '../stats-download';
 
 /** The findings behind a number of the statistics, a page at a time, with the filters that number was counted with. */
 @Component({
@@ -35,7 +36,7 @@ import { formatCount, formatDate, humanize } from '../stats-format';
             <tr>
               <th>Severity</th>
               <th>Vulnerability</th>
-              <th>Repository</th>
+              <th>{{ drill?.filter?.assetType === 'CLOUD' ? 'Subscription' : 'Repository' }}</th>
               <th>Branch</th>
               <th>Source</th>
               <th>Status</th>
@@ -48,7 +49,7 @@ import { formatCount, formatDate, humanize } from '../stats-format';
             <tr *ngFor="let row of page.items">
               <td><span class="severity-tag" [ngClass]="'severity-' + row.severity.toLowerCase()">{{ label(row.severity) }}</span></td>
               <td class="wrap"><span class="strong">{{ row.vulnerability }}</span><br><span class="muted small">{{ row.location }}</span></td>
-              <td><a [routerLink]="['/show-repo', row.repositoryId]" (click)="closed.emit()">{{ row.repositoryName }}</a><br><span class="muted small">{{ row.teamName }}</span></td>
+              <td><a [routerLink]="[drill?.filter?.assetType === 'CLOUD' ? '/show-cloud-subscription' : '/show-repo', row.repositoryId]" (click)="closed.emit()">{{ row.repositoryName }}</a><br><span class="muted small">{{ row.teamName }}</span></td>
               <td class="muted">{{ row.branchName }}</td>
               <td>{{ label(row.source) }}</td>
               <td>{{ status(row) }}</td>
@@ -64,10 +65,15 @@ import { formatCount, formatDate, humanize } from '../stats-format';
           <div class="stats-loading" *ngIf="loading && !page"><c-spinner size="sm"></c-spinner></div>
         </div>
       </c-modal-body>
-      <c-modal-footer class="stats-drilldown" *ngIf="page && pages > 1">
-        <span class="muted">Page {{ pageIndex + 1 }} of {{ pages }}</span>
-        <button type="button" class="view-toggle" [disabled]="pageIndex === 0 || loading" (click)="load(pageIndex - 1)">Previous</button>
-        <button type="button" class="view-toggle" [disabled]="pageIndex + 1 >= pages || loading" (click)="load(pageIndex + 1)">Next</button>
+      <c-modal-footer class="stats-drilldown" *ngIf="page">
+        <button type="button" class="view-toggle" [disabled]="!page.total || exporting" (click)="export()"
+                title="Every finding of the list, up to 10,000">{{ exporting ? 'Exporting…' : 'Export CSV' }}</button>
+        <span class="footer-spacer"></span>
+        <ng-container *ngIf="pages > 1">
+          <span class="muted">Page {{ pageIndex + 1 }} of {{ pages }}</span>
+          <button type="button" class="view-toggle" [disabled]="pageIndex === 0 || loading" (click)="load(pageIndex - 1)">Previous</button>
+          <button type="button" class="view-toggle" [disabled]="pageIndex + 1 >= pages || loading" (click)="load(pageIndex + 1)">Next</button>
+        </ng-container>
       </c-modal-footer>
     </c-modal>
   `
@@ -81,6 +87,7 @@ export class FindingsDrilldownComponent implements OnChanges {
   page: FindingsPage | null = null;
   pageIndex = 0;
   loading = false;
+  exporting = false;
   error = '';
 
   constructor(private statsService: StatsV2Service) {}
@@ -103,8 +110,7 @@ export class FindingsDrilldownComponent implements OnChanges {
     }
     this.loading = true;
     this.error = '';
-    this.statsService.findings(drill.filter, drill.metric, pageIndex, FindingsDrilldownComponent.PAGE_SIZE,
-      drill.vulnerabilityId, drill.componentId).subscribe({
+    this.statsService.findings(drill, pageIndex, FindingsDrilldownComponent.PAGE_SIZE).subscribe({
       next: page => {
         if (drill === this.drill) {
           this.page = page;
@@ -115,6 +121,24 @@ export class FindingsDrilldownComponent implements OnChanges {
       error: () => {
         this.error = 'The findings could not be loaded.';
         this.loading = false;
+      }
+    });
+  }
+
+  export(): void {
+    const drill = this.drill;
+    if (!drill) {
+      return;
+    }
+    this.exporting = true;
+    this.statsService.findingsCsv(drill).subscribe({
+      next: blob => {
+        saveFile(blob, `findings-${drill.metric.toLowerCase()}.csv`);
+        this.exporting = false;
+      },
+      error: () => {
+        this.error = 'The findings could not be exported.';
+        this.exporting = false;
       }
     });
   }

@@ -156,6 +156,8 @@
     </header>
     <ng-container *ngTemplateOutlet="findingList; context: { rows: d.aging.oldest, empty: 'No open findings.', due: false }"></ng-container>
   </section>
+
+  <app-sla-policy-card (changed)="reload()"></app-sla-policy-card>
 </div>
 
 <ng-template #findingList let-rows="rows" let-empty="empty" let-due="due">
@@ -165,7 +167,7 @@
       <tr>
         <th>Severity</th>
         <th>Vulnerability</th>
-        <th>Repository</th>
+        <th>{{ filter.assetType === 'CLOUD' ? 'Subscription' : 'Repository' }}</th>
         <th class="num">Age</th>
         <th>{{ due ? 'SLA due' : 'First found' }}</th>
       </tr>
@@ -174,7 +176,7 @@
       <tr *ngFor="let row of rows; trackBy: trackFinding">
         <td><span class="severity-tag" [ngClass]="'severity-' + row.severity.toLowerCase()">{{ label(row.severity) }}</span></td>
         <td class="wrap"><span class="strong">{{ row.vulnerability }}</span><br><span class="muted small">{{ row.location }}</span></td>
-        <td><a [routerLink]="['/show-repo', row.repositoryId]">{{ row.repositoryName }}</a></td>
+        <td><a [routerLink]="[filter.assetType === 'CLOUD' ? '/show-cloud-subscription' : '/show-repo', row.repositoryId]">{{ row.repositoryName }}</a></td>
         <td class="num">{{ row.ageDays }} d</td>
         <td>{{ date(due ? row.slaDue : row.firstSeen) }}</td>
       </tr>

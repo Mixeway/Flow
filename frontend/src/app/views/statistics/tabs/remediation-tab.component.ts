@@ -23,6 +23,7 @@ import { formatCount, formatDate, formatDays, formatPercent, humanize } from '..
 import { StatTileComponent } from '../components/stat-tile.component';
 import { ChartCardComponent } from '../components/chart-card.component';
 import { BarPart, SegmentedBarComponent } from '../components/segmented-bar.component';
+import { SlaPolicyCardComponent } from '../components/sla-policy-card.component';
 
 interface RemediationData {
   remediation: Remediation;
@@ -45,7 +46,8 @@ const FIX_BUCKETS = ['Up to 7 days', '8–30 days', '31–90 days', 'Over 90 day
 @Component({
   selector: 'app-stats-remediation-tab',
   standalone: true,
-  imports: [NgIf, NgFor, NgClass, NgTemplateOutlet, RouterLink, StatTileComponent, ChartCardComponent, SegmentedBarComponent],
+  imports: [NgIf, NgFor, NgClass, NgTemplateOutlet, RouterLink, StatTileComponent, ChartCardComponent, SegmentedBarComponent,
+    SlaPolicyCardComponent],
   templateUrl: './remediation-tab.component.html'
 })
 export class RemediationTabComponent implements OnChanges {
@@ -81,11 +83,15 @@ export class RemediationTabComponent implements OnChanges {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['filter']) {
-      this.loading = true;
-      this.load$.next();
+      this.reload();
     } else if (changes['theme']) {
       this.buildCharts();
     }
+  }
+
+  reload(): void {
+    this.loading = true;
+    this.load$.next();
   }
 
   private fetch(): Observable<RemediationData | null> {

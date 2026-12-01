@@ -42,6 +42,15 @@ export interface FilterChange {
                (ngModelChange)="changeDates(filter.from, $event)">
       </div>
       <div class="filter-field">
+        <span class="filter-label">Findings of</span>
+        <div class="segmented-control">
+          <button type="button" [class.active]="filter.assetType === 'CODE'" [attr.aria-pressed]="filter.assetType === 'CODE'"
+                  (click)="chooseAsset('CODE')">Repositories</button>
+          <button type="button" [class.active]="filter.assetType === 'CLOUD'" [attr.aria-pressed]="filter.assetType === 'CLOUD'"
+                  (click)="chooseAsset('CLOUD')">Cloud</button>
+        </div>
+      </div>
+      <div class="filter-field">
         <label class="filter-label" for="stats-team">Team</label>
         <select id="stats-team" class="filter-input" [ngModel]="teamId" (ngModelChange)="chooseTeam($event)">
           <option [ngValue]="null">All teams</option>
@@ -49,13 +58,13 @@ export interface FilterChange {
         </select>
       </div>
       <div class="filter-field">
-        <label class="filter-label" for="stats-repo">Repository</label>
+        <label class="filter-label" for="stats-repo">{{ cloud ? 'Subscription' : 'Repository' }}</label>
         <select id="stats-repo" class="filter-input" [ngModel]="repoId" (ngModelChange)="chooseRepo($event)">
-          <option [ngValue]="null">All repositories</option>
+          <option [ngValue]="null">{{ cloud ? 'All subscriptions' : 'All repositories' }}</option>
           <option *ngFor="let repo of repositories" [ngValue]="repo.id">{{ repo.name }}</option>
         </select>
       </div>
-      <div class="filter-field">
+      <div class="filter-field" *ngIf="!cloud">
         <label class="filter-label" for="stats-branch">Branches</label>
         <select id="stats-branch" class="filter-input" [ngModel]="filter.branch" (ngModelChange)="emit({ branch: $event })">
           <option value="DEFAULT">Default branch</option>
@@ -100,12 +109,17 @@ export class FilterBarComponent {
   readonly severities = SEVERITIES;
   readonly today = isoDay(new Date());
 
+  get cloud(): boolean {
+    return this.filter.assetType === 'CLOUD';
+  }
+
   get teamId(): number | null {
     return this.filter.teamIds[0] ?? null;
   }
 
+  /** The chosen repository, or subscription when the page counts cloud findings. */
   get repoId(): number | null {
-    return this.filter.repoIds[0] ?? null;
+    return (this.cloud ? this.filter.subscriptionIds[0] : this.filter.repoIds[0]) ?? null;
   }
 
   get sourceValue(): string {
@@ -114,13 +128,14 @@ export class FilterBarComponent {
 
   get repositories() {
     const teamId = this.teamId;
-    return (this.options?.repositories ?? []).filter(repo => teamId === null || repo.teamId === teamId);
+    const assets = this.cloud ? this.options?.cloudSubscriptions : this.options?.repositories;
+    return (assets ?? []).filter(repo => teamId === null || repo.teamId === teamId);
   }
 
   get filtered(): boolean {
     const f = this.filter;
     return this.range !== '90d' || f.teamIds.length > 0 || f.repoIds.length > 0 || f.branch !== 'DEFAULT'
-      || f.sources.length > 0 || f.severities.length > 0 || f.exploitableOnly;
+      || f.sources.length > 0 || f.severities.length > 0 || f.exploitableOnly || f.assetType !== 'CODE';
   }
 
   label(value: string): string {
@@ -137,13 +152,24 @@ export class FilterBarComponent {
     }
   }
 
+  chooseAsset(assetType: 'CODE' | 'CLOUD'): void {
+    if (assetType !== this.filter.assetType) {
+      this.emit({ assetType, repoIds: [], subscriptionIds: [], branch: 'DEFAULT' });
+    }
+  }
+
   chooseTeam(teamId: number | null): void {
-    const repoStays = teamId === null || this.repositories.some(repo => repo.id === this.repoId && repo.teamId === teamId);
-    this.emit({ teamIds: teamId === null ? [] : [teamId], repoIds: repoStays ? this.filter.repoIds : [] });
+    const assetStays = teamId === null || this.repositories.some(repo => repo.id === this.repoId && repo.teamId === teamId);
+    this.emit({
+      teamIds: teamId === null ? [] : [teamId],
+      repoIds: assetStays ? this.filter.repoIds : [],
+      subscriptionIds: assetStays ? this.filter.subscriptionIds : []
+    });
   }
 
   chooseRepo(repoId: number | null): void {
-    this.emit({ repoIds: repoId === null ? [] : [repoId] });
+    const chosen = repoId === null ? [] : [repoId];
+    this.emit(this.cloud ? { subscriptionIds: chosen } : { repoIds: chosen });
   }
 
   toggle(key: 'severities', value: string): void {
