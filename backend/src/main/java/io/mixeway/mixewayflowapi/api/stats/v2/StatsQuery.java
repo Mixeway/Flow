@@ -198,18 +198,30 @@ final class StatsQuery {
 
             JOIN team t ON t.id = cr.team_id
             JOIN vulnerability v ON v.id = f.vulnerability_id
-            """ + FindingSql.slaJoin("cr.team_id");
+            """ + FindingSql.slaJoin("cr.team_id", "cr.criticality");
     }
 
     String findingWhere() {
+        return findingWhere(false);
+    }
+
+    /** {@link #findingWhere()}, counting the findings of every branch whatever the filter says. */
+    String findingWhereOnEveryBranch() {
+        return findingWhere(true);
+    }
+
+    private String findingWhere(boolean everyBranch) {
         String assetColumn = cloud ? "f.cloud_subscription_id" : "f.coderepo_id";
         List<String> conditions = new ArrayList<>();
         conditions.add(assetColumn + " IS NOT NULL");
         if (assetIds != null) {
             conditions.add(assetColumn + " IN (:assetIds)");
         }
-        if (defaultBranchOnly()) {
+        if (defaultBranchOnly() && !everyBranch) {
             conditions.add("f.coderepo_branch_id = cr.default_branch_id");
+        }
+        if (!filter.criticalities().isEmpty()) {
+            conditions.add("cr.criticality IN (:criticalities)");
         }
         if (!filter.sources().isEmpty()) {
             conditions.add("f.source IN (:sources)");
@@ -243,6 +255,9 @@ final class StatsQuery {
         if (assetIds != null) {
             conditions.add(assetColumn + " IN (:assetIds)");
         }
+        if (!filter.criticalities().isEmpty()) {
+            conditions.add("cr.criticality IN (:criticalities)");
+        }
         if (!filter.sources().isEmpty()) {
             conditions.add("s.source IN (:sources)");
         }
@@ -270,6 +285,7 @@ final class StatsQuery {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("sources", filter.sources().stream().map(Enum::name).toList())
                 .addValue("severities", filter.severities().stream().map(Enum::name).toList())
+                .addValue("criticalities", filter.criticalities().stream().map(Enum::name).toList())
                 .addValue("now", now)
                 .addValue("periodStart", periodStart())
                 .addValue("periodEnd", periodEnd())

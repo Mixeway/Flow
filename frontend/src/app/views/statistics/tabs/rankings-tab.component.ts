@@ -6,6 +6,7 @@ import {
   BreakdownDimension,
   BreakdownRow,
   BreakdownSort,
+  Criticality,
   DrillDown,
   FindingsMetric,
   OWASP_CATEGORIES,
@@ -17,6 +18,8 @@ import { humanize } from '../stats-format';
 import { saveFile } from '../stats-download';
 import { withAsset } from '../stats-filters';
 import { RankingTableComponent } from '../components/ranking-table.component';
+import { CriticalityService } from '../../../service/CriticalityService';
+import { canSetCriticality, changeCriticality } from '../stats-criticality';
 import { titleOf } from './overview-tab.component';
 
 export interface Ranking {
@@ -66,6 +69,8 @@ export const RANKINGS_OF_FINDINGS: Ranking[] = [
         <app-ranking-table [rows]="rows[ranking.dimension] ?? []" [dimension]="ranking.dimension" [sort]="sortOf(ranking)"
                            [theme]="theme" [nameLabel]="nameLabel(ranking)" [showTeam]="ranking.showTeam"
                            [narrowable]="ranking.narrowable" [cloud]="filter.assetType === 'CLOUD'"
+                           [canSetCriticality]="mayChangeCriticality"
+                           (criticalityChange)="setCriticality($event.row, $event.criticality)"
                            (sortChange)="changeSort(ranking.dimension, $event)"
                            (drill)="open(ranking.dimension, $event.row, $event.metric)"
                            (narrow)="focus(ranking.dimension, $event)"></app-ranking-table>
@@ -85,10 +90,11 @@ export class RankingsTabComponent implements OnChanges {
   loading = false;
   error = '';
   exporting: BreakdownDimension | null = null;
+  readonly mayChangeCriticality = canSetCriticality();
 
   private readonly load$ = new Subject<void>();
 
-  constructor(private statsService: StatsV2Service, destroyRef: DestroyRef) {
+  constructor(private statsService: StatsV2Service, private criticalityService: CriticalityService, destroyRef: DestroyRef) {
     this.load$.pipe(
       switchMap(() => this.fetch()),
       takeUntilDestroyed(destroyRef)
@@ -139,6 +145,14 @@ export class RankingsTabComponent implements OnChanges {
         : 'The statistics could not be loaded.';
       return of(null);
     }));
+  }
+
+  setCriticality(row: BreakdownRow, criticality: Criticality): void {
+    changeCriticality(this.criticalityService, this.filter, Number(row.key), criticality).subscribe({
+      next: () => this.reload(),
+      error: error => this.error = error?.status === 403 || error?.status === 404
+        ? `You may not change the criticality of ${row.label}.` : 'The criticality could not be changed.'
+    });
   }
 
   export(ranking: Ranking): void {

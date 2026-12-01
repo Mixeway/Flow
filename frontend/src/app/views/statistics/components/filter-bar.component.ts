@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { FilterOptions, SEVERITIES, StatsFilter } from '../../../model/stats-v2.models';
+import { CRITICALITIES, FilterOptions, SEVERITIES, StatsFilter } from '../../../model/stats-v2.models';
 import { humanize } from '../stats-format';
 
 export type RangePreset = '30d' | '90d' | '180d' | '365d' | 'custom';
@@ -79,6 +79,13 @@ export interface FilterChange {
         </div>
       </div>
       <div class="filter-field">
+        <span class="filter-label">Criticality</span>
+        <div class="chip-group">
+          <button type="button" class="chip" *ngFor="let criticality of criticalities" [class.active]="filter.criticalities.includes(criticality)"
+                  [attr.aria-pressed]="filter.criticalities.includes(criticality)" (click)="toggle('criticalities', criticality)">{{ label(criticality) }}</button>
+        </div>
+      </div>
+      <div class="filter-field">
         <label class="filter-label" for="stats-source">Source</label>
         <select id="stats-source" class="filter-input" [ngModel]="sourceValue" (ngModelChange)="emit({ sources: $event ? [$event] : [] })">
           <option [ngValue]="''">All sources</option>
@@ -107,6 +114,7 @@ export class FilterBarComponent {
     { value: '365d', label: '1y' }
   ];
   readonly severities = SEVERITIES;
+  readonly criticalities = CRITICALITIES;
   readonly today = isoDay(new Date());
 
   get cloud(): boolean {
@@ -135,7 +143,8 @@ export class FilterBarComponent {
   get filtered(): boolean {
     const f = this.filter;
     return this.range !== '90d' || f.teamIds.length > 0 || f.repoIds.length > 0 || f.branch !== 'DEFAULT'
-      || f.sources.length > 0 || f.severities.length > 0 || f.exploitableOnly || f.assetType !== 'CODE';
+      || f.sources.length > 0 || f.severities.length > 0 || f.exploitableOnly || f.assetType !== 'CODE'
+      || f.criticalities.length > 0;
   }
 
   label(value: string): string {
@@ -172,8 +181,8 @@ export class FilterBarComponent {
     this.emit(this.cloud ? { subscriptionIds: chosen } : { repoIds: chosen });
   }
 
-  toggle(key: 'severities', value: string): void {
-    const values = this.filter[key];
+  toggle(key: 'severities' | 'criticalities', value: string): void {
+    const values = this.filter[key] as string[];
     this.emit({ [key]: values.includes(value) ? values.filter(v => v !== value) : [...values, value] });
   }
 

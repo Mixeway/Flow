@@ -15,6 +15,7 @@ import {
   FindingsPage,
   Overview,
   Remediation,
+  ShiftLeft,
   Sla,
   StatsFilter,
   Trend,
@@ -67,6 +68,10 @@ export class StatsV2Service {
     return this.get<Coverage>('coverage', filter, { limit });
   }
 
+  shiftLeft(filter: StatsFilter): Observable<ShiftLeft> {
+    return this.get<ShiftLeft>('shift-left', filter);
+  }
+
   aiTriage(filter: StatsFilter): Observable<AiTriage> {
     return this.get<AiTriage>('ai-triage', filter);
   }
@@ -100,6 +105,9 @@ export class StatsV2Service {
       .set('assetType', filter.assetType);
     if (filter.subscriptionIds.length) {
       params = params.set('subscriptionIds', filter.subscriptionIds.join(','));
+    }
+    if (filter.criticalities.length) {
+      params = params.set('criticalities', filter.criticalities.join(','));
     }
     if (filter.teamIds.length) {
       params = params.set('teamIds', filter.teamIds.join(','));

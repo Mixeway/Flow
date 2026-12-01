@@ -575,6 +575,17 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .criticality-select {
+    margin-left: 0.4rem;
+    height: 22px;
+    padding: 0 0.25rem;
+    font-size: 0.72rem;
+    color: var(--cui-secondary-color);
+    background: var(--cui-body-bg);
+    border: 1px solid var(--cui-border-color);
+    border-radius: 4px;
+  }
+
   .owasp-tag {
     margin-left: 0.4rem;
     padding: 0 0.3rem;

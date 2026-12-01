@@ -2,7 +2,7 @@ import { Component, EventEmitter, OnInit, Output } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
-import { SEVERITIES, Severity, SlaPolicies, SlaRule } from '../../../model/stats-v2.models';
+import { Criticality, SEVERITIES, Severity, SlaPolicies, SlaRule } from '../../../model/stats-v2.models';
 import { SlaPolicyService } from '../../../service/SlaPolicyService';
 import { StatsV2Service } from '../../../service/StatsV2Service';
 import { humanize } from '../stats-format';
@@ -32,6 +32,7 @@ interface EditedRule {
         </div>
         <div class="stats-card-actions" *ngIf="!editing && policies">
           <button type="button" class="view-toggle" *ngIf="isAdmin" (click)="editGlobal()">Edit global SLA</button>
+          <button type="button" class="view-toggle" *ngIf="isAdmin" (click)="editCriticality('HIGH')">Set SLA by criticality</button>
           <button type="button" class="view-toggle" *ngIf="canEditTeams && teams.length" (click)="editTeam(teams[0].id)">Set a team's SLA</button>
         </div>
       </header>
@@ -52,6 +53,10 @@ interface EditedRule {
               <td class="strong">Global</td>
               <td class="num" *ngFor="let severity of severities">{{ describe(policies.global, severity) }}</td>
             </tr>
+            <tr *ngFor="let entry of policies.byCriticality">
+              <td>{{ criticalityLabel(entry.criticality) }}</td>
+              <td class="num" *ngFor="let severity of severities">{{ describe(entry.rules, severity, true) }}</td>
+            </tr>
             <tr *ngFor="let team of policies.teams">
               <td>{{ team.teamName }}</td>
               <td class="num" *ngFor="let severity of severities">{{ describe(team.rules, severity, true) }}</td>
@@ -59,10 +64,18 @@ interface EditedRule {
             </tbody>
           </table>
         </div>
-        <p class="stats-card-note">A dash means no SLA for that severity; a team's row shows only what it sets itself.</p>
+        <p class="stats-card-note">A dash means no SLA for that severity. Criticality and team rows show only what they set
+          themselves; a team's own SLA comes first, then the one of the asset's criticality, then the global one.</p>
       </ng-container>
 
       <form *ngIf="editing" (ngSubmit)="save()" class="sla-editor">
+        <div class="filter-field" *ngIf="editing === 'criticality'">
+          <label class="filter-label" for="sla-criticality">Repositories and subscriptions of</label>
+          <select id="sla-criticality" name="criticality" class="filter-input" [ngModel]="criticality" (ngModelChange)="editCriticality($event)">
+            <option value="HIGH">High criticality</option>
+            <option value="LOW">Low criticality</option>
+          </select>
+        </div>
         <div class="filter-field" *ngIf="editing === 'team'">
           <label class="filter-label" for="sla-team">Team</label>
           <select id="sla-team" name="team" class="filter-input" [ngModel]="teamId" (ngModelChange)="editTeam($event)">
@@ -73,7 +86,7 @@ interface EditedRule {
           <thead>
           <tr>
             <th>Severity</th>
-            <th>{{ editing === 'team' ? 'Own SLA' : 'Has an SLA' }}</th>
+            <th>{{ editing === 'global' ? 'Has an SLA' : 'Own SLA' }}</th>
             <th>Days to fix</th>
             <th>At risk days before</th>
           </tr>
@@ -89,7 +102,7 @@ interface EditedRule {
           </tr>
           </tbody>
         </table>
-        <p class="stats-card-note" *ngIf="editing === 'team'">Severities without their own SLA keep the global one.</p>
+        <p class="stats-card-note" *ngIf="editing !== 'global'">Severities without their own SLA keep the global one.</p>
         <div class="sla-editor-actions">
           <button type="submit" class="view-toggle primary" [disabled]="saving">Save</button>
           <button type="button" class="view-toggle" (click)="cancel()" [disabled]="saving">Cancel</button>
@@ -108,8 +121,9 @@ export class SlaPolicyCardComponent implements OnInit {
 
   policies: SlaPolicies | null = null;
   teams: { id: number; name: string }[] = [];
-  editing: 'global' | 'team' | null = null;
+  editing: 'global' | 'criticality' | 'team' | null = null;
   teamId: number | null = null;
+  criticality: Criticality = 'HIGH';
   rules: EditedRule[] = [];
   saving = false;
   error = '';
@@ -142,6 +156,18 @@ export class SlaPolicyCardComponent implements OnInit {
     this.saved = '';
   }
 
+  editCriticality(criticality: Criticality): void {
+    this.editing = 'criticality';
+    this.criticality = criticality;
+    const own = this.policies?.byCriticality.find(entry => entry.criticality === criticality)?.rules ?? [];
+    this.rules = this.edited(own, this.policies?.global ?? []);
+    this.saved = '';
+  }
+
+  criticalityLabel(criticality: Criticality): string {
+    return criticality === 'HIGH' ? 'High criticality' : criticality === 'LOW' ? 'Low criticality' : 'Normal';
+  }
+
   editTeam(teamId: number): void {
     this.editing = 'team';
     this.teamId = teamId;
@@ -165,13 +191,16 @@ export class SlaPolicyCardComponent implements OnInit {
     }
     const request = this.editing === 'team' && this.teamId !== null
       ? this.slaPolicyService.replaceForTeam(this.teamId, rules)
-      : this.slaPolicyService.replaceGlobal(rules);
+      : this.editing === 'criticality'
+        ? this.slaPolicyService.replaceForCriticality(this.criticality, rules)
+        : this.slaPolicyService.replaceGlobal(rules);
     this.saving = true;
     this.error = '';
     request.subscribe({
       next: () => {
         this.saving = false;
-        this.saved = this.editing === 'team' ? 'The team SLA is saved.' : 'The global SLA is saved.';
+        this.saved = this.editing === 'team' ? 'The team SLA is saved.'
+          : this.editing === 'criticality' ? `The SLA of ${this.criticalityLabel(this.criticality).toLowerCase()} is saved.` : 'The global SLA is saved.';
         this.editing = null;
         this.slaPolicyService.policies().subscribe(policies => this.policies = policies);
         this.changed.emit();

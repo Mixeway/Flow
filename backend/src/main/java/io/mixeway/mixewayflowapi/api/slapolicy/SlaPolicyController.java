@@ -1,5 +1,6 @@
 package io.mixeway.mixewayflowapi.api.slapolicy;
 
+import io.mixeway.mixewayflowapi.db.entity.Criticality;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,6 +25,14 @@ public class SlaPolicyController {
     @PutMapping("/global")
     public ResponseEntity<Void> replaceGlobal(@RequestBody List<SlaPolicyService.Rule> rules, Principal principal) {
         slaPolicyService.replaceGlobal(rules, principal);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @PutMapping("/criticality/{criticality}")
+    public ResponseEntity<Void> replaceForCriticality(@PathVariable Criticality criticality,
+                                                      @RequestBody List<SlaPolicyService.Rule> rules, Principal principal) {
+        slaPolicyService.replaceForCriticality(criticality, rules, principal);
         return ResponseEntity.noContent().build();
     }
 

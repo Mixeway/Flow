@@ -3,6 +3,8 @@
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
 export type BranchScope = 'DEFAULT' | 'ALL';
 export type AssetType = 'CODE' | 'CLOUD';
+export type Criticality = 'HIGH' | 'NORMAL' | 'LOW';
+export const CRITICALITIES: Criticality[] = ['HIGH', 'NORMAL', 'LOW'];
 export type TrendMetric = 'BACKLOG' | 'INTRODUCED' | 'FIXED' | 'SUPPRESSED';
 export type TrendGroupBy = 'NONE' | 'SEVERITY' | 'SOURCE' | 'TEAM' | 'REPOSITORY';
 export type BreakdownDimension = 'TEAM' | 'REPOSITORY' | 'SOURCE' | 'SEVERITY' | 'VULNERABILITY' | 'COMPONENT' | 'CWE' | 'OWASP';
@@ -24,6 +26,8 @@ export interface StatsFilter {
   /** CODE counts the findings of repositories, CLOUD those of cloud subscriptions. */
   assetType: AssetType;
   subscriptionIds: number[];
+  /** Only repositories or subscriptions of these criticalities. */
+  criticalities: Criticality[];
 }
 
 export interface FilterOptions {
@@ -175,6 +179,8 @@ export interface BreakdownRow {
   teamName: string | null;
   /** OWASP Top 10 2021 category (A01–A10, or NONE) of a CWE or OWASP row. */
   owaspCategory: string | null;
+  /** Criticality of a repository or subscription row. */
+  criticality: Criticality | null;
   open: number;
   critical: number;
   high: number;
@@ -237,6 +243,8 @@ export interface SlaRule {
 
 export interface SlaPolicies {
   global: SlaRule[];
+  /** The global SLA of assets of one criticality, where it differs. */
+  byCriticality: { criticality: Criticality; rules: SlaRule[] }[];
   teams: { teamId: number; teamName: string; rules: SlaRule[] }[];
 }
 
@@ -254,3 +262,14 @@ export const OWASP_CATEGORIES: Record<string, string> = {
   A10: 'Server-side request forgery',
   NONE: 'Not mapped to a category'
 };
+
+/** Findings first found on feature branches in the period, and whether they were fixed before the merge. */
+export interface ShiftLeft {
+  found: number;
+  reachedDefault: number;
+  fixedBeforeMerge: number;
+  openOnBranch: number;
+  suppressedOnBranch: number;
+  fixedBeforeMergePct: number | null;
+  bySource: { source: string; found: number; reachedDefault: number; fixedBeforeMerge: number; fixedBeforeMergePct: number | null }[];
+}

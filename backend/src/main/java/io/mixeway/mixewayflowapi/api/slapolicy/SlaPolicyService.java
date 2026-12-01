@@ -1,5 +1,6 @@
 package io.mixeway.mixewayflowapi.api.slapolicy;
 
+import io.mixeway.mixewayflowapi.db.entity.Criticality;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
 import io.mixeway.mixewayflowapi.db.entity.SlaPolicy;
 import io.mixeway.mixewayflowapi.db.entity.Team;
@@ -42,7 +43,14 @@ public class SlaPolicyService {
     public record TeamRules(long teamId, String teamName, List<Rule> rules) {
     }
 
-    public record Policies(List<Rule> global, List<TeamRules> teams) {
+    public record CriticalityRules(Criticality criticality, List<Rule> rules) {
+    }
+
+    /**
+     * @param byCriticality the global SLA of assets of one criticality, where it differs from the global one
+     * @param teams         the own SLA of the teams the user may see
+     */
+    public record Policies(List<Rule> global, List<CriticalityRules> byCriticality, List<TeamRules> teams) {
     }
 
     @Transactional(readOnly = true)
@@ -54,7 +62,13 @@ public class SlaPolicyService {
                 .map(entry -> new TeamRules(entry.getKey().getId(), entry.getKey().getName(), rules(entry.getValue())))
                 .sorted(Comparator.comparing(TeamRules::teamName))
                 .toList();
-        return new Policies(rules(slaPolicyRepository.findByTeamIsNull()), teamRules);
+        List<CriticalityRules> byCriticality = slaPolicyRepository.findByTeamIsNullAndCriticalityIsNotNull().stream()
+                .collect(Collectors.groupingBy(SlaPolicy::getCriticality))
+                .entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(entry -> new CriticalityRules(entry.getKey(), rules(entry.getValue())))
+                .toList();
+        return new Policies(rules(slaPolicyRepository.findByTeamIsNullAndCriticalityIsNull()), byCriticality, teamRules);
     }
 
     @Transactional
@@ -66,6 +80,25 @@ public class SlaPolicyService {
         slaPolicyRepository.deleteGlobal();
         slaPolicyRepository.saveAll(rules.stream().map(rule -> toPolicy(null, rule)).toList());
         log.info("[SlaPolicy] {} set the global SLA: {}", principal.getName(), rules);
+    }
+
+    /**
+     * Replaces the global SLA of the repositories and subscriptions of one criticality; no rules leave them on the
+     * global SLA. NORMAL is the global SLA itself.
+     */
+    @Transactional
+    public void replaceForCriticality(Criticality criticality, List<Rule> rules, Principal principal) {
+        if (!"ADMIN".equals(user(principal).getHighestRole())) {
+            throw new UnauthorizedException("Only an administrator sets the global SLA");
+        }
+        if (criticality == null || criticality == Criticality.NORMAL) {
+            throw badRequest("The SLA of normal criticality is the global SLA");
+        }
+        validate(rules);
+        slaPolicyRepository.deleteForCriticality(criticality);
+        slaPolicyRepository.saveAll(rules.stream()
+                .map(rule -> new SlaPolicy(null, criticality, rule.severity(), rule.days(), rule.atRiskDays())).toList());
+        log.info("[SlaPolicy] {} set the SLA of {} criticality: {}", principal.getName(), criticality, rules);
     }
 
     /** Replaces the team's own SLA; no rules leave the team on the global SLA. */

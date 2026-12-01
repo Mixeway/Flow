@@ -39,6 +39,12 @@ public class CloudSubscription {
     @Column(name = "scan_status", nullable = false)
     private ScanStatus scan_status;
 
+    /** How much the asset matters to the business; NORMAL unless someone says otherwise. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "criticality", nullable = false)
+    private Criticality criticality = Criticality.NORMAL;
+
+
 
     public CloudSubscription(String name, Team team, String external_project_name) {
         validateName(name);
@@ -94,5 +100,9 @@ public class CloudSubscription {
     @Override
     public int hashCode() {
         return Objects.hash(name, team.getId());
+    }
+
+    public void changeCriticality(Criticality criticality) {
+        this.criticality = criticality != null ? criticality : Criticality.NORMAL;
     }
 }

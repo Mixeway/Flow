@@ -102,9 +102,10 @@ public final class StatsV2Dtos {
     /**
      * One team, repository, source, severity, vulnerability, component, CWE or OWASP category. The open counts are of
      * now, the introduced and fixed counts and the MTTR of the period. A finding with several CWEs counts in each of
-     * their rows. {@code owaspCategory} is the OWASP Top 10 2021 category (A01–A10) of a CWE or OWASP row.
+     * their rows. {@code owaspCategory} is the OWASP Top 10 2021 category (A01–A10) of a CWE or OWASP row,
+     * {@code criticality} the criticality of a repository or subscription row.
      */
-    public record BreakdownRow(String key, String label, String teamName, String owaspCategory, long open, long critical, long high,
+    public record BreakdownRow(String key, String label, String teamName, String owaspCategory, String criticality, long open, long critical, long high,
                                long medium, long low, long exploitable, long breached, double riskScore,
                                long affectedRepositories, long introduced, long fixed, Double mttrDays) {
     }
@@ -158,5 +159,21 @@ public final class StatsV2Dtos {
 
     public record AiSourceRow(String source, long introduced, long verified, long truePositive, long falsePositive,
                               long uncertain) {
+    }
+
+    /**
+     * What happened to the findings first found on other branches than the default one in the period.
+     *
+     * @param found              findings first found on a feature branch
+     * @param reachedDefault     those also found on the default branch: they were merged
+     * @param fixedBeforeMerge   those fixed on the feature branch that never reached the default branch
+     * @param openOnBranch       those still open on the feature branch that have not reached the default branch
+     * @param fixedBeforeMergePct fixedBeforeMerge out of found
+     */
+    public record ShiftLeft(long found, long reachedDefault, long fixedBeforeMerge, long openOnBranch,
+                            long suppressedOnBranch, Double fixedBeforeMergePct, List<ShiftLeftRow> bySource) {
+    }
+
+    public record ShiftLeftRow(String source, long found, long reachedDefault, long fixedBeforeMerge, Double fixedBeforeMergePct) {
     }
 }

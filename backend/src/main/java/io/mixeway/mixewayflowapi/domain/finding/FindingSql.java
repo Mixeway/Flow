@@ -30,19 +30,20 @@ public final class FindingSql {
     }
 
     /**
-     * Joins as {@code sla} the SLA of the finding {@code f}: the team's own for the severity when it has one,
-     * the global one otherwise.
+     * Joins as {@code sla} the SLA of the finding {@code f} for its severity: the team's own when it has one, else
+     * the global one for assets of its criticality, else the global one.
      *
-     * @param teamId SQL expression of the id of the team the finding belongs to
+     * @param teamId      SQL expression of the id of the team the finding belongs to
+     * @param criticality SQL expression of the criticality of the repository or subscription it was found in
      */
-    public static String slaJoin(String teamId) {
+    public static String slaJoin(String teamId, String criticality) {
         return """
             LEFT JOIN LATERAL (SELECT p.days, p.at_risk_days
                                  FROM sla_policy p
                                 WHERE p.severity = f.severity
-                                  AND (p.team_id IS NULL OR p.team_id = %s)
-                                ORDER BY p.team_id NULLS LAST
+                                  AND (p.team_id = %s OR (p.team_id IS NULL AND (p.criticality IS NULL OR p.criticality = %s)))
+                                ORDER BY p.team_id NULLS LAST, p.criticality NULLS LAST
                                 LIMIT 1) sla ON TRUE
-            """.formatted(teamId);
+            """.formatted(teamId, criticality);
     }
 }

@@ -60,6 +60,19 @@
                     emptyText="Nothing was found, suppressed or fixed in this period."></app-chart-card>
   </div>
 
+  <section class="stats-card" *ngIf="d.shiftLeft as s">
+    <header class="stats-card-header">
+      <div>
+        <h3>Caught before the default branch</h3>
+        <p class="stats-card-subtitle">{{ s.found }} findings first found on feature branches in the period ·
+          {{ s.fixedBeforeMergePct !== null ? s.fixedBeforeMergePct + '% fixed before they reached the default branch' : 'none yet' }}</p>
+      </div>
+    </header>
+    <div class="stats-card-body">
+      <app-segmented-bar [parts]="shiftLeftParts" [tall]="true" [legend]="true" name="Findings of feature branches"></app-segmented-bar>
+    </div>
+  </section>
+
   <section class="stats-card">
     <header class="stats-card-header">
       <div>
@@ -69,7 +82,8 @@
     </header>
     <app-ranking-table [rows]="d.riskiest" dimension="REPOSITORY" [sort]="riskSort" [theme]="theme"
                        [nameLabel]="filter.assetType === 'CLOUD' ? 'Subscription' : 'Repository'" [showTeam]="true" [narrowable]="true"
-                       [cloud]="filter.assetType === 'CLOUD'"
+                       [cloud]="filter.assetType === 'CLOUD'" [canSetCriticality]="mayChangeCriticality"
+                       (criticalityChange)="setCriticality($event.row, $event.criticality)"
                        (sortChange)="changeRiskSort($event)" (drill)="openRepository($event)"
                        (narrow)="focusRepository($event)"></app-ranking-table>
   </section>

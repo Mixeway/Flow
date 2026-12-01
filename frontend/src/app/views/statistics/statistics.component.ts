@@ -9,7 +9,7 @@ import {
   TabsContentComponent,
   TabsListComponent
 } from '@coreui/angular';
-import { DrillDown, FilterOptions, StatsFilter } from '../../model/stats-v2.models';
+import { CRITICALITIES, Criticality, DrillDown, FilterOptions, StatsFilter } from '../../model/stats-v2.models';
 import { StatsV2Service } from '../../service/StatsV2Service';
 import { currentTheme, onThemeChange, StatsTheme } from './stats-theme';
 import { FilterBarComponent, FilterChange, periodOf, RangePreset } from './components/filter-bar.component';
@@ -88,7 +88,8 @@ export class StatisticsComponent implements OnInit {
       sources: list(params.get('source')),
       exploitableOnly: params.get('exploitable') === 'true',
       assetType: params.get('asset') === 'cloud' ? 'CLOUD' : 'CODE',
-      subscriptionIds: ids(params.get('subscriptions'))
+      subscriptionIds: ids(params.get('subscriptions')),
+      criticalities: list(params.get('criticality')).filter(value => CRITICALITIES.includes(value as Criticality)) as Criticality[]
     };
     if (filter.assetType === 'CLOUD') {
       filter.repoIds = [];
@@ -115,7 +116,8 @@ export class StatisticsComponent implements OnInit {
       source: filter.sources.length ? filter.sources.join(',') : null,
       exploitable: filter.exploitableOnly ? 'true' : null,
       asset: filter.assetType === 'CLOUD' ? 'cloud' : null,
-      subscriptions: filter.subscriptionIds.length ? filter.subscriptionIds.join(',') : null
+      subscriptions: filter.subscriptionIds.length ? filter.subscriptionIds.join(',') : null,
+      criticality: filter.criticalities.length ? filter.criticalities.join(',') : null
     });
   }
 

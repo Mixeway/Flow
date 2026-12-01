@@ -141,4 +141,43 @@ class StatsCoverageService {
                 new AiConfidenceBand("HIGH", all[8]));
         return new AiTriage(all[0], all[1], StatsSql.percent(all[1], all[0]), all[2], all[3], all[4], all[5], bands, bySource);
     }
+
+    /**
+     * Findings first found on a feature branch in the period, and whether they were fixed there before reaching the
+     * default branch. A finding reached the default branch when that branch has the same vulnerability at the same
+     * location, or with the same fingerprint (the code moved). Cloud findings have no branches.
+     */
+    ShiftLeft shiftLeft(StatsQuery query) {
+        if (query.isEmpty() || query.cloud()) {
+            return new ShiftLeft(0, 0, 0, 0, 0, null, List.of());
+        }
+        String sql = "SELECT COALESCE(f.source, '" + StatsV2Dtos.ALL_SEVERITIES + "') AS source, count(*) AS found, "
+                + "count(*) FILTER (WHERE r.reached) AS reached, "
+                + "count(*) FILTER (WHERE NOT r.reached AND f.status = 'REMOVED') AS fixed, "
+                + "count(*) FILTER (WHERE NOT r.reached AND " + StatsSql.OPEN + ") AS open, "
+                + "count(*) FILTER (WHERE NOT r.reached AND f.status = 'SUPRESSED') AS suppressed "
+                + query.findingFrom()
+                + " CROSS JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM finding d WHERE d.coderepo_id = f.coderepo_id "
+                + "AND d.coderepo_branch_id = cr.default_branch_id AND d.vulnerability_id = f.vulnerability_id "
+                + "AND (d.location = f.location OR (d.fingerprint IS NOT NULL AND d.fingerprint = f.fingerprint))) AS reached) r "
+                + query.findingWhereOnEveryBranch() + " AND f.coderepo_branch_id <> cr.default_branch_id AND " + StatsSql.INTRODUCED
+                + " GROUP BY GROUPING SETS ((f.source), ()) ORDER BY 2 DESC";
+        List<ShiftLeftRow> bySource = new ArrayList<>();
+        long[] all = new long[5];
+        jdbcTemplate.query(sql, query.params(), rs -> {
+            String source = rs.getString("source");
+            long found = rs.getLong("found");
+            long fixed = rs.getLong("fixed");
+            if (StatsV2Dtos.ALL_SEVERITIES.equals(source)) {
+                all[0] = found;
+                all[1] = rs.getLong("reached");
+                all[2] = fixed;
+                all[3] = rs.getLong("open");
+                all[4] = rs.getLong("suppressed");
+            } else {
+                bySource.add(new ShiftLeftRow(source, found, rs.getLong("reached"), fixed, StatsSql.percent(fixed, found)));
+            }
+        });
+        return new ShiftLeft(all[0], all[1], all[2], all[3], all[4], StatsSql.percent(all[2], all[0]), bySource);
+    }
 }

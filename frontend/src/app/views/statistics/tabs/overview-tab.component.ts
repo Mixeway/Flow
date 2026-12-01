@@ -7,9 +7,11 @@ import type { ChartData, ChartOptions } from 'chart.js';
 import {
   BreakdownRow,
   BreakdownSort,
+  Criticality,
   DrillDown,
   FindingsMetric,
   Overview,
+  ShiftLeft,
   StatsFilter,
   Trend,
   TrendGroupBy
@@ -19,6 +21,8 @@ import { barOptions, lineOptions, StatsTheme } from '../stats-theme';
 import { flowColumns, trendLines } from '../stats-charts';
 import { formatDate } from '../stats-format';
 import { withAsset } from '../stats-filters';
+import { canSetCriticality, changeCriticality } from '../stats-criticality';
+import { CriticalityService } from '../../../service/CriticalityService';
 import { StatTileComponent } from '../components/stat-tile.component';
 import { ChartCardComponent } from '../components/chart-card.component';
 import { BarPart, SegmentedBarComponent } from '../components/segmented-bar.component';
@@ -31,6 +35,7 @@ interface OverviewData {
   fixed: Trend;
   suppressed: Trend;
   riskiest: BreakdownRow[];
+  shiftLeft: ShiftLeft | null;
 }
 
 /** Where things stand and how the period went: headline numbers, the backlog over time, and the riskiest repositories. */
@@ -59,7 +64,9 @@ export class OverviewTabComponent implements OnChanges {
 
   private readonly load$ = new Subject<void>();
 
-  constructor(private statsService: StatsV2Service, destroyRef: DestroyRef) {
+  readonly mayChangeCriticality = canSetCriticality();
+
+  constructor(private statsService: StatsV2Service, private criticalityService: CriticalityService, destroyRef: DestroyRef) {
     this.load$.pipe(
       switchMap(() => this.fetch()),
       takeUntilDestroyed(destroyRef)
@@ -97,7 +104,9 @@ export class OverviewTabComponent implements OnChanges {
       introduced: this.statsService.trend(filter, 'INTRODUCED', 'NONE'),
       fixed: this.statsService.trend(filter, 'FIXED', 'NONE'),
       suppressed: this.statsService.trend(filter, 'SUPPRESSED', 'NONE'),
-      riskiest: this.statsService.breakdown(filter, 'REPOSITORY', this.riskSort, 10)
+      riskiest: this.statsService.breakdown(filter, 'REPOSITORY', this.riskSort, 10),
+      // Cloud findings have no branches.
+      shiftLeft: filter.assetType === 'CODE' ? this.statsService.shiftLeft(filter) : of(null)
     }).pipe(catchError(error => {
       this.error = error?.status === 404
         ? 'The chosen team or repository is not available to you.'
@@ -166,6 +175,28 @@ export class OverviewTabComponent implements OnChanges {
   openRepository(event: { row: BreakdownRow; metric: FindingsMetric }): void {
     this.drill.emit({ title: `${event.row.label}: ${titleOf(event.metric)}`, metric: event.metric,
       filter: withAsset(this.filter, Number(event.row.key)) });
+  }
+
+  setCriticality(row: BreakdownRow, criticality: Criticality): void {
+    changeCriticality(this.criticalityService, this.filter, Number(row.key), criticality).subscribe({
+      next: () => this.reload(),
+      error: () => this.error = `You may not change the criticality of ${row.label}.`
+    });
+  }
+
+  /** Findings of feature branches: fixed before the merge, still open there, suppressed there, or merged. */
+  get shiftLeftParts(): BarPart[] {
+    const s = this.data?.shiftLeft;
+    if (!s) {
+      return [];
+    }
+    const slots = this.theme.categorical;
+    return [
+      { label: 'Fixed before the merge', value: s.fixedBeforeMerge, color: slots[2] },
+      { label: 'Still open on the branch', value: s.openOnBranch, color: slots[0] },
+      { label: 'Suppressed on the branch', value: s.suppressedOnBranch, color: this.theme.textMuted },
+      { label: 'Reached the default branch', value: s.reachedDefault, color: slots[1] }
+    ];
   }
 
   focusRepository(row: BreakdownRow): void {

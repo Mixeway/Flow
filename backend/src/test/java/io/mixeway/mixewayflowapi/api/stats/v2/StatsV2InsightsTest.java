@@ -120,7 +120,7 @@ class StatsV2InsightsTest {
         assertEquals(managerRepos, all.stalest().stream().map(RepositoryScan::repositoryId).collect(Collectors.toSet()));
 
         Coverage one = controller.coverage(manager, new StatsFilter(LocalDate.now().minusDays(29), LocalDate.now(), null, null,
-                List.of(TEAM_B_REPO), null, null, null, null, null, null), 50);
+                List.of(TEAM_B_REPO), null, null, null, null, null, null, null), 50);
         assertEquals(1, one.repositories());
         ScannerCoverage sast = one.scanners().stream().filter(row -> row.scanner().equals("SAST")).findFirst().orElseThrow();
         ScannerCoverage sca = one.scanners().stream().filter(row -> row.scanner().equals("SCA")).findFirst().orElseThrow();
@@ -135,7 +135,7 @@ class StatsV2InsightsTest {
         assertEquals(0, one.notScannedIn7Days());
 
         assertThrows(ResponseStatusException.class, () -> controller.coverage(user, new StatsFilter(null, null, null, null,
-                List.of(TEAM_B_REPO), null, null, null, null, null, null), 50));
+                List.of(TEAM_B_REPO), null, null, null, null, null, null, null), 50));
     }
 
     @Test
@@ -183,7 +183,7 @@ class StatsV2InsightsTest {
         assertEquals(HttpStatus.NOT_FOUND, outside.getStatusCode());
         ResponseStatusException mixed = assertThrows(ResponseStatusException.class,
                 () -> controller.overview(manager, new StatsFilter(null, null, null, null, List.of(TEAM_B_REPO), null, null, null, null,
-                        StatsFilter.AssetType.CLOUD, null)));
+                        StatsFilter.AssetType.CLOUD, null, null)));
         assertEquals(HttpStatus.BAD_REQUEST, mixed.getStatusCode());
     }
 
@@ -227,15 +227,15 @@ class StatsV2InsightsTest {
     }
 
     private static StatsFilter period() {
-        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, null, null, null, null, null, null, null, null);
+        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, null, null, null, null, null, null, null, null, null);
     }
 
     private static StatsFilter lastMonth() {
-        return new StatsFilter(LocalDate.now().minusDays(29), LocalDate.now(), null, null, null, null, null, null, null, null, null);
+        return new StatsFilter(LocalDate.now().minusDays(29), LocalDate.now(), null, null, null, null, null, null, null, null, null, null);
     }
 
     private static StatsFilter cloud(List<Long> subscriptionIds) {
         return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, null, null, null, null, null, null,
-                StatsFilter.AssetType.CLOUD, subscriptionIds);
+                StatsFilter.AssetType.CLOUD, subscriptionIds, null);
     }
 }

@@ -167,7 +167,7 @@ class StatsV2AccessTest {
     @Test
     void backlogTrendEndsWithTheOpenFindingsOfToday() {
         takeFindingSnapshotService.takeSnapshot();
-        StatsFilter lastMonth = new StatsFilter(LocalDate.now().minusDays(29), LocalDate.now(), null, null, null, null, null, null, null, null, null);
+        StatsFilter lastMonth = new StatsFilter(LocalDate.now().minusDays(29), LocalDate.now(), null, null, null, null, null, null, null, null, null, null);
 
         Trend trend = controller.trend(manager, lastMonth, Metric.BACKLOG, GroupBy.NONE);
 
@@ -178,7 +178,7 @@ class StatsV2AccessTest {
 
     @Test
     void backlogOfEveryBranchIsNotKept() {
-        StatsFilter allBranches = new StatsFilter(null, null, null, null, null, StatsFilter.BranchScope.ALL, null, null, null, null, null);
+        StatsFilter allBranches = new StatsFilter(null, null, null, null, null, StatsFilter.BranchScope.ALL, null, null, null, null, null, null);
 
         ResponseStatusException error = assertThrows(ResponseStatusException.class,
                 () -> controller.trend(manager, allBranches, Metric.BACKLOG, GroupBy.NONE));
@@ -213,7 +213,7 @@ class StatsV2AccessTest {
 
     @Test
     void previousPeriodHasTheSameLengthAndEndsTheDayBefore() {
-        StatsFilter november = new StatsFilter(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), null, null, null, null, null, null, null, null, null);
+        StatsFilter november = new StatsFilter(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), null, null, null, null, null, null, null, null, null, null);
 
         Overview overview = controller.overview(admin, november);
 
@@ -271,11 +271,11 @@ class StatsV2AccessTest {
     }
 
     private static StatsFilter period() {
-        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, null, null, null, null, null, null, null, null);
+        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, null, null, null, null, null, null, null, null, null);
     }
 
     private static StatsFilter filter(List<Long> teamIds, List<Long> repoIds) {
-        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, teamIds, repoIds, null, null, null, null, null, null);
+        return new StatsFilter(SINCE_FIXTURE, LocalDate.now(), null, teamIds, repoIds, null, null, null, null, null, null, null);
     }
 
     private Set<Long> reposOfTeams(Long... teamIds) {

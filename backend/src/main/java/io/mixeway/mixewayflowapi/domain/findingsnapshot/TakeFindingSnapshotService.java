@@ -47,7 +47,7 @@ public class TakeFindingSnapshotService {
                 OR (f.coderepo_id IS NULL AND f.cloud_subscription_id IS NOT NULL))
          GROUP BY f.coderepo_id, f.cloud_subscription_id, f.source, f.severity
         """.formatted(FindingSql.EXPLOITABLE, FindingSql.SLA_DUE,
-            FindingSql.slaJoin("COALESCE(cr.team_id, cs.team_id)"), FindingSql.OPEN);
+            FindingSql.slaJoin("COALESCE(cr.team_id, cs.team_id)", "COALESCE(cr.criticality, cs.criticality)"), FindingSql.OPEN);
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
 

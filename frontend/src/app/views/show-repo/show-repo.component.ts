@@ -1,3 +1,4 @@
+import { AssetStats, AssetStatsService } from '../../service/AssetStatsService';
 import {
     AfterViewInit,
     ChangeDetectorRef,
@@ -241,7 +242,8 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     counts: any;
     grouppedDataTypes: any;
     isAccordionVisible: boolean[] = [];
-    codeRepoFindingStats: CodeRepoFindingStats[] = [];
+    /** Backlog of the last 30 days and headline numbers, from the statistics API. */
+    assetStats: AssetStats | null = null;
     filtersNew: { [key: string]: string } = {
         group: '',
         name: '',
@@ -428,7 +430,8 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         private datePipe: DatePipe,
         private teamService: TeamService,
         private jiraService: JiraService,
-        private settingsService: SettingsService
+        private settingsService: SettingsService,
+        private assetStatsService: AssetStatsService
     ) {
         iconSet.icons = { ...brandSet, ...freeSet };
 
@@ -614,13 +617,9 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         this.applyFilters();
     }
     loadFindingStats() {
-        this.repoService.getFindingStats(+this.repoId).subscribe({
-            next: (response) => {
-                this.codeRepoFindingStats = response.sort(
-                    (a: CodeRepoFindingStats, b: CodeRepoFindingStats) =>
-                        new Date(a.dateInserted).getTime() -
-                        new Date(b.dateInserted).getTime()
-                );
+        this.assetStatsService.load({ repoIds: [+this.repoId] }).subscribe({
+            next: (stats) => {
+                this.assetStats = stats;
                 this.prepareChartData();
             },
         });
@@ -1081,28 +1080,14 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         return Object.keys(obj);
     }
     prepareChartData() {
-        const labels = this.codeRepoFindingStats.map((stat) =>
-            this.datePipe.transform(stat.dateInserted, 'dd MMM')
-        );
-        const sastData = this.codeRepoFindingStats.map(
-            (stat) => stat.sastCritical + stat.sastHigh + stat.sastMedium + stat.sastRest
-        );
-        const dastData = this.codeRepoFindingStats.map(
-            (stat) => stat.dastCritical + stat.dastHigh + stat.dastMedium + stat.dastRest
-        );
-        const iacData = this.codeRepoFindingStats.map(
-            (stat) => stat.iacCritical + stat.iacHigh + stat.iacMedium + stat.iacRest
-        );
-        const secretsData = this.codeRepoFindingStats.map(
-            (stat) =>
-                stat.secretsCritical + stat.secretsHigh + stat.secretsMedium + stat.secretsRest
-        );
-        const scaData = this.codeRepoFindingStats.map(
-            (stat) => stat.scaCritical + stat.scaHigh + stat.scaMedium + stat.scaRest
-        );
-        const gitlabData = this.codeRepoFindingStats.map(
-            (stat) => stat.gitlabCritical + stat.gitlabHigh + stat.gitlabMedium + stat.gitlabRest
-        );
+        const days = this.assetStats?.days ?? [];
+        const labels = days.map((day) => this.datePipe.transform(day, 'dd MMM'));
+        const openOf = (source: string) => this.assetStats?.bySource[source] ?? days.map(() => 0);
+        const sastData = openOf('SAST');
+        const iacData = openOf('IAC');
+        const secretsData = openOf('SECRETS');
+        const scaData = openOf('SCA');
+        const gitlabData = openOf('GITLAB_SCANNER');
 
         this.chartLineData = {
             labels: labels,
@@ -1151,28 +1136,20 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         };
     }
     hasTrendData(): boolean {
-        return this.codeRepoFindingStats.length > 0;
+        return (this.assetStats?.days.length ?? 0) > 0;
     }
 
     getLastOpenedFindings(): number {
-        return this.codeRepoFindingStats.length > 0
-            ? this.codeRepoFindingStats[this.codeRepoFindingStats.length - 1].openedFindings
-            : 0;
+        return this.assetStats?.open ?? 0;
     }
     getLastRemovedFinding(): number {
-        return this.codeRepoFindingStats.length > 0
-            ? this.codeRepoFindingStats[this.codeRepoFindingStats.length - 1].removedFindings
-            : 0;
+        return this.assetStats?.fixed ?? 0;
     }
     getLastFixTime(): number {
-        return this.codeRepoFindingStats.length > 0
-            ? this.codeRepoFindingStats[this.codeRepoFindingStats.length - 1].averageFixTime
-            : 0;
+        return Math.round(this.assetStats?.mttrDays ?? 0);
     }
     getLastRevievedFinding(): number {
-        return this.codeRepoFindingStats.length > 0
-            ? this.codeRepoFindingStats[this.codeRepoFindingStats.length - 1].reviewedFindings
-            : 0;
+        return this.assetStats?.suppressed ?? 0;
     }
 
     updateFilterGroup(event: any) {

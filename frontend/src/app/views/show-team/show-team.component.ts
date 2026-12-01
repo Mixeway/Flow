@@ -1,3 +1,4 @@
+import { AssetStats, AssetStatsService } from '../../service/AssetStatsService';
 import {
     AfterViewInit,
     ChangeDetectorRef,
@@ -255,7 +256,8 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
     counts: any;
     grouppedDataTypes: any;
     isAccordionVisible: boolean[] = [];
-    teamFindingStats: TeamFindingStats[] = [];
+    /** Backlog of the last 30 days and headline numbers of the team's code, from the statistics API. */
+    assetStats: AssetStats | null = null;
     filtersNew: { [key: string]: string } = {
         group: '',
         name: '',
@@ -448,7 +450,8 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
         private datePipe: DatePipe,
         private teamService: TeamService,
         private teamFindingsService: TeamFindingsService,
-        private jiraService: JiraService
+        private jiraService: JiraService,
+        private assetStatsService: AssetStatsService
     ) {
         iconSet.icons = {...brandSet, ...freeSet};
 
@@ -560,161 +563,16 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
     }
 
     loadFindingStats() {
-        this.teamFindingsService.getTeamFindingStats(+this.teamId).subscribe({
-            next: (response) => {
-                // Check if the response contains the expected properties
-                if (response && response.codeReposStats && response.cloudSubscriptionsStats) {
-                    // Combine the stats from both arrays
-                    const combinedStats = [
-                        ...response.codeReposStats.map((stat: any) => ({
-                            date: stat.date,
-                            sastCritical: stat.sastCritical ?? 0,
-                            sastHigh: stat.sastHigh ?? 0,
-                            sastMedium: stat.sastMedium ?? 0,
-                            sastRest: stat.sastRest ?? 0,
-                            dastCritical: stat.sastCritical ?? 0,
-                            dastHigh: stat.sastHigh ?? 0,
-                            dastMedium: stat.sastMedium ?? 0,
-                            dastRest: stat.sastRest ?? 0,
-                            scaCritical: stat.scaCritical ?? 0,
-                            scaHigh: stat.scaHigh ?? 0,
-                            scaMedium: stat.scaMedium ?? 0,
-                            scaRest: stat.scaRest ?? 0,
-                            iacCritical: stat.iacCritical ?? 0,
-                            iacHigh: stat.iacHigh ?? 0,
-                            iacMedium: stat.iacMedium ?? 0,
-                            iacRest: stat.iacRest ?? 0,
-                            secretsCritical: stat.secretsCritical ?? 0,
-                            secretsHigh: stat.secretsHigh ?? 0,
-                            secretsMedium: stat.secretsMedium ?? 0,
-                            secretsRest: stat.secretsRest ?? 0,
-                            gitlabCritical: stat.gitlabCritical ?? 0,
-                            gitlabHigh: stat.gitlabHigh ?? 0,
-                            gitlabMedium: stat.gitlabMedium ?? 0,
-                            gitlabRest: stat.gitlabRest ?? 0,
-                            criticalFindings: 0, // No cloud data in codeReposStats
-                            highFindings: 0, // No cloud data in codeReposStats
-                            openedFindings: stat.openedFindings ?? 0,
-                            removedFindings: stat.removedFindings ?? 0,
-                            reviewedFindings: stat.reviewedFindings ?? 0,
-                            averageFixTime: stat.averageFixTime ?? 0,
-                        })),
-                        ...response.cloudSubscriptionsStats.map((stat: any) => ({
-                            date: stat.date,
-                            sastCritical: 0, // No SAST data in cloudSubscriptionsStats
-                            sastHigh: 0,
-                            sastMedium: 0,
-                            sastRest: 0,
-                            scaCritical: 0, // No SCA data in cloudSubscriptionsStats
-                            scaHigh: 0,
-                            scaMedium: 0,
-                            scaRest: 0,
-                            iacCritical: 0, // No IaC data in cloudSubscriptionsStats
-                            iacHigh: 0,
-                            iacMedium: 0,
-                            iacRest: 0,
-                            secretsCritical: 0, // No Secrets data in cloudSubscriptionsStats
-                            secretsHigh: 0,
-                            secretsMedium: 0,
-                            secretsRest: 0,
-                            gitlabCritical: 0, // No Secrets data in cloudSubscriptionsStats
-                            gitlabHigh: 0,
-                            gitlabMedium: 0,
-                            gitlabRest: 0,
-                            criticalFindings: stat.criticalFindings ?? 0,
-                            highFindings: stat.highFindings ?? 0,
-                            openedFindings: 0, // No openedFindings in cloudSubscriptionsStats
-                            removedFindings: 0, // No removedFindings in cloudSubscriptionsStats
-                            reviewedFindings: 0, // No reviewedFindings in cloudSubscriptionsStats
-                            averageFixTime: 0, // No averageFixTime in cloudSubscriptionsStats
-                        })),
-                    ];
-
-                    // Combine stats by date
-                    this.teamFindingStats = this.combineStatsByDate(combinedStats);
-
-                    // Prepare the chart data
-                    this.prepareChartData();
-                } else {
-                    console.error('Unexpected response format:', response);
-                }
+        // Code and cloud findings of the team together, from the statistics API.
+        this.assetStatsService.load({ teamIds: [+this.teamId] }, ['CODE', 'CLOUD']).subscribe({
+            next: (stats) => {
+                this.assetStats = stats;
+                this.prepareChartData();
             },
             error: (error) => {
                 console.error('Error loading team finding stats:', error);
             },
         });
-    }
-
-    combineStatsByDate(stats: any[]) {
-        const combinedMap: { [key: string]: any } = {};
-
-        stats.forEach(stat => {
-            const date = stat.date;
-            if (!combinedMap[date]) {
-                combinedMap[date] = {
-                    date,
-                    sastCritical: 0, sastHigh: 0, sastMedium: 0, sastRest: 0,
-                    scaCritical: 0, scaHigh: 0, scaMedium: 0, scaRest: 0,
-                    iacCritical: 0, iacHigh: 0, iacMedium: 0, iacRest: 0,
-                    secretsCritical: 0, secretsHigh: 0, secretsMedium: 0, secretsRest: 0,
-                    gitlabCritical: 0, gitlabHigh: 0, gitlabMedium: 0, gitlabRest: 0,
-                    criticalFindings: 0, highFindings: 0,
-                    openedFindings: 0, removedFindings: 0, reviewedFindings: 0,
-                    totalFixTime: 0, // Track total fix time
-                    fixTimeCount: 0, // Track count of entries for averaging
-                };
-            }
-
-            // Aggregate stats
-            combinedMap[date].sastCritical += stat.sastCritical ?? 0;
-            combinedMap[date].sastHigh += stat.sastHigh ?? 0;
-            combinedMap[date].sastMedium += stat.sastMedium ?? 0;
-            combinedMap[date].sastRest += stat.sastRest ?? 0;
-
-            combinedMap[date].scaCritical += stat.scaCritical ?? 0;
-            combinedMap[date].scaHigh += stat.scaHigh ?? 0;
-            combinedMap[date].scaMedium += stat.scaMedium ?? 0;
-            combinedMap[date].scaRest += stat.scaRest ?? 0;
-
-            combinedMap[date].iacCritical += stat.iacCritical ?? 0;
-            combinedMap[date].iacHigh += stat.iacHigh ?? 0;
-            combinedMap[date].iacMedium += stat.iacMedium ?? 0;
-            combinedMap[date].iacRest += stat.iacRest ?? 0;
-
-            combinedMap[date].secretsCritical += stat.secretsCritical ?? 0;
-            combinedMap[date].secretsHigh += stat.secretsHigh ?? 0;
-            combinedMap[date].secretsMedium += stat.secretsMedium ?? 0;
-            combinedMap[date].secretsRest += stat.secretsRest ?? 0;
-
-            combinedMap[date].gitlabCritical += stat.gitlabCritical ?? 0;
-            combinedMap[date].gitlabHigh += stat.gitlabHigh ?? 0;
-            combinedMap[date].gitlabMedium += stat.gitlabMedium ?? 0;
-            combinedMap[date].gitlabRest += stat.gitlabRest ?? 0;
-
-            combinedMap[date].criticalFindings += stat.criticalFindings ?? 0;
-            combinedMap[date].highFindings += stat.highFindings ?? 0;
-
-            combinedMap[date].openedFindings += stat.openedFindings ?? 0;
-            combinedMap[date].removedFindings += stat.removedFindings ?? 0;
-            combinedMap[date].reviewedFindings += stat.reviewedFindings ?? 0;
-
-            if (stat.averageFixTime !== undefined && stat.averageFixTime > 0) {
-                combinedMap[date].totalFixTime += stat.averageFixTime;
-                combinedMap[date].fixTimeCount += 1;
-            }
-        });
-
-        // Calculate average fix time and convert to array
-        return Object.values(combinedMap).map((entry: any) => {
-            if (entry.fixTimeCount > 0) {
-                entry.averageFixTime = entry.totalFixTime / entry.fixTimeCount;
-            } else {
-                entry.averageFixTime = 0;
-            }
-            delete entry.totalFixTime;
-            delete entry.fixTimeCount;
-            return entry;
-        }).sort((a: any, b: any) => new Date(a.date).getTime() - new Date(b.date).getTime());
     }
 
     loadSourceStats() {
@@ -1059,32 +917,18 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
     // }
 
     prepareChartData() {
-        if (!this.teamFindingStats || this.teamFindingStats.length === 0) {
-            console.log('No stats data available');
+        const days = this.assetStats?.days ?? [];
+        if (days.length === 0) {
             return;
         }
-
-        // Sort stats by date
-        const sortedStats = [...this.teamFindingStats].sort((a, b) => {
-            return new Date(a.date).getTime() - new Date(b.date).getTime();
-        });
-
-        // Prepare labels and datasets
-        const labels = sortedStats.map(stat => {
-            return stat.date
-                ? this.datePipe.transform(stat.date, 'MMM dd, yyyy') || 'Invalid Date'
-                : 'No Date';
-        });
+        const labels = days.map(day => this.datePipe.transform(day, 'MMM dd, yyyy') || day);
+        const openOf = (...sources: string[]) => days.map((_, index) =>
+            sources.reduce((sum, source) => sum + (this.assetStats?.bySource[source]?.[index] ?? 0), 0));
 
         const datasets = [
             {
                 label: 'SAST',
-                data: sortedStats.map(stat =>
-                    (stat.sastCritical || 0) +
-                    (stat.sastHigh || 0) +
-                    (stat.sastMedium || 0) +
-                    (stat.sastRest || 0)
-                ),
+                data: openOf('SAST'),
                 backgroundColor: 'rgba(220, 220, 220, 0.2)',
                 borderColor: 'rgba(220, 220, 220, 1)',
                 borderWidth: 2,
@@ -1093,12 +937,7 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
             },
             {
                 label: 'SCA',
-                data: sortedStats.map(stat =>
-                    (stat.scaCritical || 0) +
-                    (stat.scaHigh || 0) +
-                    (stat.scaMedium || 0) +
-                    (stat.scaRest || 0)
-                ),
+                data: openOf('SCA'),
                 backgroundColor: 'rgba(151, 187, 205, 0.2)',
                 borderColor: 'rgb(71, 180, 234)',
                 borderWidth: 2,
@@ -1107,12 +946,7 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
             },
             {
                 label: 'IaC',
-                data: sortedStats.map(stat =>
-                    (stat.iacCritical || 0) +
-                    (stat.iacHigh || 0) +
-                    (stat.iacMedium || 0) +
-                    (stat.iacRest || 0)
-                ),
+                data: openOf('IAC'),
                 backgroundColor: 'rgba(255, 159, 64, 0.2)',
                 borderColor: 'rgba(255, 159, 64, 1)',
                 borderWidth: 2,
@@ -1121,12 +955,7 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
             },
             {
                 label: 'Secrets',
-                data: sortedStats.map(stat =>
-                    (stat.secretsCritical || 0) +
-                    (stat.secretsHigh || 0) +
-                    (stat.secretsMedium || 0) +
-                    (stat.secretsRest || 0)
-                ),
+                data: openOf('SECRETS'),
                 backgroundColor: 'rgba(54, 162, 235, 0.2)',
                 borderColor: 'rgba(54, 162, 235, 1)',
                 borderWidth: 2,
@@ -1135,12 +964,7 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
             },
             {
                 label: 'GitLab',
-                data: sortedStats.map(stat =>
-                    (stat.gitlabCritical || 0) +
-                    (stat.gitlabHigh || 0) +
-                    (stat.gitlabMedium || 0) +
-                    (stat.gitlabRest || 0)
-                ),
+                data: openOf('GITLAB_SCANNER'),
                 backgroundColor: 'rgba(255,60,68,0.76)',
                 borderColor: 'rgb(237,104,60)',
                 borderWidth: 2,
@@ -1149,10 +973,7 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
             },
             {
                 label: 'Cloud',
-                data: sortedStats.map(stat =>
-                    (stat.criticalFindings || 0) +
-                    (stat.highFindings || 0)
-                ),
+                data: openOf('CLOUD_SCANNER', 'CLOUD_ISSUE'),
                 backgroundColor: 'rgba(75, 192, 192, 0.2)',
                 borderColor: 'rgba(75, 192, 192, 1)',
                 borderWidth: 2,
@@ -1168,27 +989,19 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
     }
 
     getLastOpenedFindings(): number {
-        return this.teamFindingStats.length > 0
-            ? this.teamFindingStats[this.teamFindingStats.length - 1].openedFindings
-            : 0;
+        return this.assetStats?.open ?? 0;
     }
 
     getLastRemovedFinding(): number {
-        return this.teamFindingStats.length > 0
-            ? this.teamFindingStats[this.teamFindingStats.length - 1].removedFindings
-            : 0;
+        return this.assetStats?.fixed ?? 0;
     }
 
     getLastFixTime(): number {
-        return this.teamFindingStats.length > 0
-            ? this.teamFindingStats[this.teamFindingStats.length - 1].averageFixTime
-            : 0;
+        return Math.round(this.assetStats?.mttrDays ?? 0);
     }
 
     getLastRevievedFinding(): number {
-        return this.teamFindingStats.length > 0
-            ? this.teamFindingStats[this.teamFindingStats.length - 1].reviewedFindings ?? 0
-            : 0;
+        return this.assetStats?.suppressed ?? 0;
     }
 
     //

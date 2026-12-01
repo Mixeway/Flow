@@ -1,5 +1,6 @@
 package io.mixeway.mixewayflowapi.api.stats.v2;
 
+import io.mixeway.mixewayflowapi.db.entity.Criticality;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
 import org.springframework.format.annotation.DateTimeFormat;
 
@@ -18,6 +19,7 @@ import java.util.List;
  * @param exploitableOnly counts only findings of vulnerabilities with a known exploit or a high EPSS percentile
  * @param assetType       {@link AssetType#CODE} counts the findings of repositories (filtered by {@code repoIds}),
  *                        CLOUD those of cloud subscriptions (filtered by {@code subscriptionIds}); branches are code only
+ * @param criticalities   only repositories or subscriptions of these criticalities, when given
  */
 public record StatsFilter(
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -30,7 +32,8 @@ public record StatsFilter(
         List<Finding.Severity> severities,
         Boolean exploitableOnly,
         AssetType assetType,
-        List<Long> subscriptionIds) {
+        List<Long> subscriptionIds,
+        List<Criticality> criticalities) {
 
     static final int DEFAULT_PERIOD_DAYS = 90;
 
@@ -54,10 +57,11 @@ public record StatsFilter(
         exploitableOnly = exploitableOnly != null && exploitableOnly;
         assetType = assetType != null ? assetType : AssetType.CODE;
         subscriptionIds = subscriptionIds != null ? List.copyOf(subscriptionIds) : List.of();
+        criticalities = criticalities != null ? List.copyOf(criticalities) : List.of();
     }
 
     /** No filters at all: the defaults. */
     public static StatsFilter defaults() {
-        return new StatsFilter(null, null, null, null, null, null, null, null, null, null, null);
+        return new StatsFilter(null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

@@ -48,10 +48,14 @@ final class StatsSql {
     /** Whole days since first found. */
     static final String AGE_DAYS = "(CAST(:now AS DATE) - CAST(f.inserted_date AS DATE))";
 
-    /** Severity weight × 2 when exploitable × 1.5 when past the SLA. */
+    /**
+     * Severity weight × 2 when exploitable × 1.5 when past the SLA × the criticality of the repository or
+     * subscription {@code cr} (2 for HIGH, 0.5 for LOW).
+     */
     static final String RISK = "(CASE f.severity WHEN 'CRITICAL' THEN 10 WHEN 'HIGH' THEN 5 WHEN 'MEDIUM' THEN 2 "
             + "WHEN 'LOW' THEN 0.5 ELSE 0 END * CASE WHEN " + EXPLOITABLE + " THEN 2 ELSE 1 END "
-            + "* CASE WHEN " + BREACHED + " THEN 1.5 ELSE 1 END)";
+            + "* CASE WHEN " + BREACHED + " THEN 1.5 ELSE 1 END "
+            + "* CASE cr.criticality WHEN 'HIGH' THEN 2 WHEN 'LOW' THEN 0.5 ELSE 1 END)";
 
     /** Columns of a {@link StatsV2Dtos.FindingRow}; the query adds {@link #FINDING_ROW_JOIN}. */
     static final String FINDING_ROW_COLUMNS = """

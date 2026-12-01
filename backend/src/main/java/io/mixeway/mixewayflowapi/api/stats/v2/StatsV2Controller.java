@@ -126,6 +126,15 @@ public class StatsV2Controller {
         return statsCoverageService.coverage(query(principal, filter), limit(limit));
     }
 
+    /**
+     * Findings first found on feature branches in the period, and how many were fixed before they reached the
+     * default branch. Counts every branch whatever the branch filter says.
+     */
+    @GetMapping("/shift-left")
+    public ShiftLeft shiftLeft(Principal principal, @ModelAttribute StatsFilter filter) {
+        return statsCoverageService.shiftLeft(query(principal, filter));
+    }
+
     /** What the AI verification made of the findings first found in the period. */
     @GetMapping("/ai-triage")
     public AiTriage aiTriage(Principal principal, @ModelAttribute StatsFilter filter) {

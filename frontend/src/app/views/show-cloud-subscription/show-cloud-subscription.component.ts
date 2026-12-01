@@ -1,3 +1,4 @@
+import { AssetStats, AssetStatsService } from '../../service/AssetStatsService';
 import {
     AfterViewInit,
     ChangeDetectorRef,
@@ -207,7 +208,8 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
     filteredVulns = [...this.vulns];
     filteredIssues = [...this.issues];
 
-    cloudSubscriptionFindingStats: CloudSubscriptionFindingStats[] = [];
+    /** Backlog of the last 30 days and headline numbers, from the statistics API. */
+    assetStats: AssetStats | null = null;
 
     options = {
         maintainAspectRatio: false,
@@ -326,7 +328,8 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
         private route: ActivatedRoute,
         private datePipe: DatePipe,
         private cdr: ChangeDetectorRef,
-        private teamService: TeamService
+        private teamService: TeamService,
+        private assetStatsService: AssetStatsService
     ) {
         iconSet.icons = {...brandSet, ...freeSet};
         this.applyFilters();
@@ -537,25 +540,19 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
     }
 
     loadCloudSubscriptionFindingStats() {
-        this.cloudSubscriptionService.getCloudFindingStats(+this.id).subscribe({
-            next: (response) => {
-                this.cloudSubscriptionFindingStats = response.sort(
-                    (a: CloudSubscriptionFindingStats, b: CloudSubscriptionFindingStats) =>
-                        new Date(a.dateInserted).getTime() -
-                        new Date(b.dateInserted).getTime()
-                );
+        this.assetStatsService.load({ subscriptionIds: [+this.id] }, ['CLOUD']).subscribe({
+            next: (stats) => {
+                this.assetStats = stats;
                 this.prepareChartData();
             },
         });
     }
 
     prepareChartData() {
-        const labels = this.cloudSubscriptionFindingStats.map((stat) =>
-            this.datePipe.transform(stat.dateInserted, 'dd MMM')
-        );
-        const cloudScanData = this.cloudSubscriptionFindingStats.map(
-            (stat) => stat.criticalFindings + stat.highFindings
-        )
+        const days = this.assetStats?.days ?? [];
+        const labels = days.map((day) => this.datePipe.transform(day, 'dd MMM'));
+        const cloudScanData = days.map((_, index) => Object.values(this.assetStats?.bySource ?? {})
+            .reduce((sum, values) => sum + (values[index] ?? 0), 0));
         this.chartLineData = {
             labels: labels,
             datasets: [
@@ -574,19 +571,13 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
 
 
     getLastOpenedFindings(): number {
-        return this.cloudSubscriptionFindingStats.length > 0
-            ? this.cloudSubscriptionFindingStats[this.cloudSubscriptionFindingStats.length - 1].openedFindings
-            : 0;
+        return this.assetStats?.open ?? 0;
     }
     getLastRemovedFinding(): number {
-        return this.cloudSubscriptionFindingStats.length > 0
-            ? this.cloudSubscriptionFindingStats[this.cloudSubscriptionFindingStats.length - 1].removedFindings
-            : 0;
+        return this.assetStats?.fixed ?? 0;
     }
     getLastFixTime(): number {
-        return this.cloudSubscriptionFindingStats.length > 0
-            ? this.cloudSubscriptionFindingStats[this.cloudSubscriptionFindingStats.length - 1].averageFixTime
-            : 0;
+        return Math.round(this.assetStats?.mttrDays ?? 0);
     }
 
     countFindings(vulnerabilities: Vulnerability[]) {

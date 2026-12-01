@@ -112,6 +112,12 @@ public final class CodeRepo {
     @Column(name = "type", nullable = false)
     private RepoType type;
 
+    /** How much the asset matters to the business; NORMAL unless someone says otherwise. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "criticality", nullable = false)
+    private Criticality criticality = Criticality.NORMAL;
+
+
 
     // Private constructor for JPA
     protected CodeRepo() {
@@ -263,5 +269,9 @@ public final class CodeRepo {
     @Override
     public int hashCode() {
         return Objects.hash(name);
+    }
+
+    public void changeCriticality(Criticality criticality) {
+        this.criticality = criticality != null ? criticality : Criticality.NORMAL;
     }
 }

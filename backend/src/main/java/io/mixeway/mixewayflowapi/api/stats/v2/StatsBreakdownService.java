@@ -69,6 +69,7 @@ class StatsBreakdownService {
         String open = StatsSql.OPEN;
         String sql = "SELECT CAST(" + columns[0] + " AS VARCHAR) AS k, " + columns[1] + " AS label, " + columns[2] + " AS team, "
                 + columns[3] + " AS category, "
+                + (dimension == Dimension.REPOSITORY ? "cr.criticality" : "NULL") + " AS criticality, "
                 + "count(*) FILTER (WHERE " + open + ") AS open, "
                 + "count(*) FILTER (WHERE " + open + " AND f.severity = 'CRITICAL') AS critical, "
                 + "count(*) FILTER (WHERE " + open + " AND f.severity = 'HIGH') AS high, "
@@ -82,11 +83,11 @@ class StatsBreakdownService {
                 + "count(*) FILTER (WHERE " + StatsSql.FIXED + ") AS fixed, "
                 + "avg(" + StatsSql.DAYS_TO_FIX + ") FILTER (WHERE " + StatsSql.FIXED + ") AS mttr "
                 + query.findingFrom() + componentJoin + query.findingWhere()
-                + " GROUP BY 1, 2, 3, 4"
+                + " GROUP BY 1, 2, 3, 4, 5"
                 + " HAVING count(*) FILTER (WHERE " + open + " OR " + StatsSql.INTRODUCED + " OR " + StatsSql.FIXED + ") > 0"
                 + " ORDER BY " + sortColumn(sort) + " DESC NULLS LAST, label, k LIMIT :limit";
         return jdbcTemplate.query(sql, query.params().addValue("limit", limit), (rs, row) -> new BreakdownRow(
-                rs.getString("k"), rs.getString("label"), rs.getString("team"), rs.getString("category"),
+                rs.getString("k"), rs.getString("label"), rs.getString("team"), rs.getString("category"), rs.getString("criticality"),
                 rs.getLong("open"), rs.getLong("critical"), rs.getLong("high"), rs.getLong("medium"), rs.getLong("low"),
                 rs.getLong("exploitable"), rs.getLong("breached"), Math.round(rs.getDouble("risk") * 10) / 10.0,
                 rs.getLong("repositories"), rs.getLong("introduced"), rs.getLong("fixed"), StatsSql.decimal(rs, "mttr")));

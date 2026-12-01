@@ -31,10 +31,10 @@ final class StatsCsv {
 
     static String breakdown(List<BreakdownRow> rows) {
         List<String> lines = new ArrayList<>();
-        lines.add(line("key", "name", "team", "owasp_category", "open", "critical", "high", "medium", "low_and_info",
+        lines.add(line("key", "name", "team", "owasp_category", "criticality", "open", "critical", "high", "medium", "low_and_info",
                 "exploitable", "past_sla", "risk_score", "affected_repositories", "new", "fixed", "mttr_days"));
         for (BreakdownRow row : rows) {
-            lines.add(line(row.key(), row.label(), row.teamName(), row.owaspCategory(), row.open(), row.critical(),
+            lines.add(line(row.key(), row.label(), row.teamName(), row.owaspCategory(), row.criticality(), row.open(), row.critical(),
                     row.high(), row.medium(), row.low(), row.exploitable(), row.breached(), row.riskScore(),
                     row.affectedRepositories(), row.introduced(), row.fixed(), row.mttrDays()));
         }

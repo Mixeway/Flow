@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { NgFor, NgIf } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { BreakdownDimension, BreakdownRow, BreakdownSort, OWASP_CATEGORIES } from '../../../model/stats-v2.models';
+import { BreakdownDimension, BreakdownRow, BreakdownSort, CRITICALITIES, Criticality, OWASP_CATEGORIES } from '../../../model/stats-v2.models';
 import { StatsTheme } from '../stats-theme';
 import { formatCount, formatDays, humanize } from '../stats-format';
 import { BarPart, SegmentedBarComponent } from './segmented-bar.component';
@@ -47,6 +47,18 @@ interface Column {
             <ng-template #label><span [title]="name(row)">{{ name(row) }}</span></ng-template>
             <a class="row-link" *ngIf="dimension === 'REPOSITORY'" [routerLink]="[cloud ? '/show-cloud-subscription' : '/show-repo', row.key]"
                [title]="cloud ? 'Open the subscription' : 'Open the repository'">↗</a>
+            <ng-container *ngIf="dimension === 'REPOSITORY'">
+              <select *ngIf="canSetCriticality; else criticalityTag" class="criticality-select"
+                      [attr.aria-label]="'Criticality of ' + row.label"
+                      (change)="criticalityChange.emit({ row: row, criticality: $any($event.target).value })">
+                <option *ngFor="let criticality of criticalities" [value]="criticality"
+                        [selected]="criticality === (row.criticality ?? 'NORMAL')">{{ criticalityLabel(criticality) }}</option>
+              </select>
+              <ng-template #criticalityTag>
+                <span class="muted small owasp-tag" *ngIf="row.criticality && row.criticality !== 'NORMAL'"
+                      title="Criticality">{{ criticalityLabel(row.criticality) }}</span>
+              </ng-template>
+            </ng-container>
             <span class="muted small owasp-tag" *ngIf="dimension === 'CWE' && row.owaspCategory"
                   [title]="owaspName(row.owaspCategory)">{{ row.owaspCategory }}</span>
           </td>
@@ -93,6 +105,11 @@ export class RankingTableComponent {
   @Input() emptyText = 'Nothing to rank for these filters.';
   /** The rows of the REPOSITORY dimension are cloud subscriptions. */
   @Input() cloud = false;
+  /** Offer to change the criticality of a repository; the server checks who may. */
+  @Input() canSetCriticality = false;
+  @Output() criticalityChange = new EventEmitter<{ row: BreakdownRow; criticality: Criticality }>();
+
+  readonly criticalities = CRITICALITIES;
   @Output() sortChange = new EventEmitter<BreakdownSort>();
   @Output() drill = new EventEmitter<{ row: BreakdownRow; metric: 'OPEN' | 'EXPLOITABLE' | 'BREACHED' | 'INTRODUCED' | 'FIXED' }>();
   @Output() narrow = new EventEmitter<BreakdownRow>();
@@ -126,6 +143,10 @@ export class RankingTableComponent {
       return row.key === 'NONE' ? OWASP_CATEGORIES['NONE'] : `${row.key} ${OWASP_CATEGORIES[row.key] ?? ''}`;
     }
     return this.dimension === 'SOURCE' || this.dimension === 'SEVERITY' ? humanize(row.label) : row.label;
+  }
+
+  criticalityLabel(criticality: string): string {
+    return criticality === 'HIGH' ? 'High criticality' : criticality === 'LOW' ? 'Low criticality' : 'Normal';
   }
 
   owaspName(category: string): string {

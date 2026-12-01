@@ -1215,3 +1215,15 @@ INSERT INTO cwe_owasp (cwe_id, category) VALUES
 (1174, 'A05'),
 (1216, 'A07'),
 (1275, 'A01');
+
+--changeset siewer:asset-criticality
+-- How much a repository or cloud subscription matters to the business; weighs its risk and may tighten its SLA.
+ALTER TABLE coderepo ADD COLUMN IF NOT EXISTS criticality VARCHAR(10) NOT NULL DEFAULT 'NORMAL';
+ALTER TABLE cloud_subscription ADD COLUMN IF NOT EXISTS criticality VARCHAR(10) NOT NULL DEFAULT 'NORMAL';
+-- A global SLA row may hold for assets of one criticality only; a team's own SLA still comes first.
+ALTER TABLE sla_policy ADD COLUMN IF NOT EXISTS criticality VARCHAR(10);
+ALTER TABLE sla_policy ADD CONSTRAINT ck_sla_policy_team_or_criticality CHECK (team_id IS NULL OR criticality IS NULL);
+DROP INDEX IF EXISTS ux_sla_policy_team_severity;
+CREATE UNIQUE INDEX ux_sla_policy_scope_severity ON sla_policy (COALESCE(team_id, 0), COALESCE(criticality, ''), severity);
+-- Looking up whether a finding of a feature branch reached the default branch.
+CREATE INDEX IF NOT EXISTS idx_finding_coderepo_vulnerability ON finding (coderepo_id, vulnerability_id);
