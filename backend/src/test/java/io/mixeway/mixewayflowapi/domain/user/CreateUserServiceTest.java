@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @RunWith(SpringRunner.class)
 @ActiveProfiles("ut")
 @Import(TestConfig.class)
-class CreateUserServiceTest {
+public class CreateUserServiceTest {
     @Autowired
     CreateUserService createUserService;
 

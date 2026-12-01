@@ -14,7 +14,6 @@ import org.springframework.test.context.junit4.SpringRunner;
 import java.security.Principal;
 import java.util.ArrayList;
 
-
 @SpringBootTest
 @RunWith(SpringRunner.class)
 @ActiveProfiles("ut")

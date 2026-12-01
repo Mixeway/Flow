@@ -391,9 +391,8 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 // When the AI analysis transitions from running to finished, reload the findings
                 // and stats so updated verdicts/statuses appear without a manual page reload.
                 if (this.llmWasActive && !active) {
-                    this.loadFindings();
+                    this.refreshFindings();
                     this.loadFindingStats();
-                    this.loadSourceStats();
                 }
                 this.llmWasActive = active;
             },
