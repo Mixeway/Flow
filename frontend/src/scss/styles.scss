@@ -21,6 +21,9 @@
 // If you want to add custom CSS you can put it here.
 @import "custom";
 
+// Statistics page and the insight widgets other pages reuse
+@import "insights";
+
 // Examples
 // We use those styles to show code examples, you should remove them in your application.
 @import "examples";

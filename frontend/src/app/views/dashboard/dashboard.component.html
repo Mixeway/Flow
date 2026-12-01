@@ -1,191 +1,4 @@
-<c-row *ngIf="widgetStats && !showSecurityOverview" class="mb-4">
-    <c-col>
-        <app-widgets-dropdown [stats]="widgetStats"/>
-    </c-col>
-</c-row>
-
-<c-row class="mb-4">
-    <c-col>
-        <c-card class="security-overview-card">
-            <c-card-header class="d-flex justify-content-between align-items-center">
-                <div>
-                    <strong>Security & Performance Overview</strong>
-                    <small class="text-muted ms-2">Key metrics across your organization</small>
-                </div>
-                <button color="link" cButton variant="ghost" class="p-0" (click)="toggleSecurityOverview()">
-                    <svg cIcon [name]="showSecurityOverview ? 'cil-chevron-top' : 'cil-chevron-bottom'"></svg>
-                </button>
-            </c-card-header>
-            <c-card-body *ngIf="showSecurityOverview">
-                <c-row class="g-3 mb-4">
-                    <c-col md="6" lg="3">
-                        <div class="stat-tile">
-                            <div class="stat-icon accent-primary">
-                                <svg cIcon name="cil-list"></svg>
-                            </div>
-                            <div class="stat-body">
-                                <div class="stat-label">Open Findings</div>
-                                <div class="stat-value">{{ securityStats?.openTotal || '0' }}</div>
-                                <div class="stat-sub d-flex align-items-center">
-                                    <svg cIcon [name]="getSecurityTrendIcon('total')" class="me-1" size="sm"></svg>
-                                    <span [ngClass]="getSecurityTrendClass('total')">
-                                        {{ getSecurityTrendText('total') }}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </c-col>
-
-                    <c-col md="6" lg="3">
-                        <div class="stat-tile">
-                            <div class="stat-icon accent-danger">
-                                <svg cIcon name="cil-warning"></svg>
-                            </div>
-                            <div class="stat-body">
-                                <div class="stat-label">Critical Findings</div>
-                                <div class="stat-value">{{ securityStats?.criticalTotal || '0' }}</div>
-                                <div class="stat-sub d-flex align-items-center">
-                                    <svg cIcon [name]="getSecurityTrendIcon('critical')" class="me-1" size="sm"></svg>
-                                    <span [ngClass]="getSecurityTrendClass('critical')">
-                                        {{ getSecurityTrendText('critical') }}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </c-col>
-
-                    <c-col md="6" lg="3">
-                        <div class="stat-tile">
-                            <div class="stat-icon">
-                                <svg cIcon name="cil-clock"></svg>
-                            </div>
-                            <div class="stat-body">
-                                <div class="stat-label">Avg. Fix Time</div>
-                                <div class="stat-value">{{ securityStats?.averageFixTime || '0' }}<span class="stat-unit">days</span></div>
-                                <div class="stat-sub">Across resolved findings</div>
-                            </div>
-                        </div>
-                    </c-col>
-
-                    <c-col md="6" lg="3">
-                        <div class="stat-tile">
-                            <div class="stat-icon accent-success">
-                                <svg cIcon name="cil-shield-alt"></svg>
-                            </div>
-                            <div class="stat-body">
-                                <div class="stat-label">Security Score</div>
-                                <div class="stat-value">{{ calculateSecurityScore() }}</div>
-                                <div class="stat-sub">
-                                    <a [routerLink]="['/stats']" class="stat-link">
-                                        View details
-                                        <svg cIcon name="cil-arrow-right" size="sm"></svg>
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                    </c-col>
-                </c-row>
-
-                <c-row class="g-3 mb-4" *ngIf="widgetStats">
-                    <c-col md="6" lg="3">
-                        <div class="stat-tile">
-                            <div class="stat-icon">
-                                <svg cIcon name="cil-storage"></svg>
-                            </div>
-                            <div class="stat-body">
-                                <div class="stat-label">Repositories</div>
-                                <div class="stat-value">{{ securityStats?.totalRepos || '0' }}</div>
-                                <div class="stat-sub">
-                                    <a [routerLink]="['/security-dashboard']" class="stat-link">
-                                        View details
-                                        <svg cIcon name="cil-arrow-right" size="sm"></svg>
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                    </c-col>
-
-                    <c-col md="6" lg="3">
-                        <div class="stat-tile">
-                            <div class="stat-icon">
-                                <svg cIcon name="cil-people"></svg>
-                            </div>
-                            <div class="stat-body">
-                                <div class="stat-label">Monitored Teams</div>
-                                <div class="stat-value">{{ widgetStats?.teams || '0' }}</div>
-                                <div class="stat-sub">Active teams</div>
-                            </div>
-                        </div>
-                    </c-col>
-
-                    <c-col md="6" lg="3">
-                        <div class="stat-tile">
-                            <div class="stat-icon">
-                                <svg cIcon name="cil-magnifying-glass"></svg>
-                            </div>
-                            <div class="stat-body">
-                                <div class="stat-label">Total Scans</div>
-                                <div class="stat-value">{{ widgetStats?.totalScans || '0' }}</div>
-                                <div class="stat-sub">All-time</div>
-                            </div>
-                        </div>
-                    </c-col>
-
-                    <c-col md="6" lg="3">
-                        <div class="stat-tile">
-                            <div class="stat-icon">
-                                <svg cIcon name="cil-calendar"></svg>
-                            </div>
-                            <div class="stat-body">
-                                <div class="stat-label">Monthly Scans</div>
-                                <div class="stat-value">{{ widgetStats?.monthlyScans || '0' }}</div>
-                                <div class="stat-sub">Last 30 days</div>
-                            </div>
-                        </div>
-                    </c-col>
-                </c-row>
-
-                <c-row>
-                    <c-col>
-                        <div class="chart-container p-3 rounded">
-                            <div class="d-flex justify-content-between align-items-center mb-3">
-                                <h6 class="mb-0">
-                                    <svg cIcon name="cil-chart-line" class="me-2 text-primary" width="16"></svg>
-                                    Vulnerability Trend (Last 30 Days)
-                                </h6>
-                                <a [routerLink]="['/security-dashboard']"
-                                   class="btn btn-sm btn-link text-decoration-none">
-                                    Details
-                                    <svg cIcon name="cil-arrow-right" size="sm"></svg>
-                                </a>
-                            </div>
-                            <div style="height: 240px; padding-bottom: 20px; position: relative; overflow: hidden;">
-                                <c-chart *ngIf="vulnerabilityTrendData"
-                                         type="line"
-                                         [data]="vulnerabilityTrendData"
-                                         [options]="chartOptions"
-                                         style="max-height: 100%; width: 100%;">
-                                </c-chart>
-                                <div *ngIf="!vulnerabilityTrendData && !trendDataLoaded"
-                                     class="d-flex justify-content-center align-items-center h-100">
-                                    <c-spinner color="primary" size="sm" class="me-2"></c-spinner>
-                                    <span>Loading chart data...</span>
-                                </div>
-                                <div *ngIf="!vulnerabilityTrendData && trendDataLoaded"
-                                     class="d-flex justify-content-center align-items-center h-100 flex-column">
-                                    <svg cIcon name="cil-chart-line" class="text-muted mb-2" width="24"
-                                         height="24"></svg>
-                                    <span class="text-muted">No trend data available</span>
-                                    <small class="text-muted mt-1">Run security scans to generate trend data</small>
-                                </div>
-                            </div>
-                        </div>
-                    </c-col>
-                </c-row>
-            </c-card-body>
-        </c-card>
-    </c-col>
-</c-row>
+<app-repository-kpi-strip [refresh]="repoListVersion"></app-repository-kpi-strip>
 
 <div *ngIf="canManage" class="dashboard-toolbar mb-4">
     <button color="primary" cButton (click)="importRepoModal()"
@@ -209,17 +22,6 @@
         Connect Provider
     </button>
 
-    <div class="selection-actions ms-auto d-flex gap-2" *ngIf="selectedRepos.length > 0 && (isAdmin || isTeamManager)">
-        <span class="selection-count align-self-center">{{ selectedRepos.length }} selected</span>
-        <button cButton color="primary" variant="outline" (click)="openChangeTeamModal()">
-            <svg cIcon name="cil-pencil" class="me-2"></svg>
-            Change Team
-        </button>
-        <button cButton color="primary" variant="outline" (click)="openChangeTokenModal()">
-            <svg cIcon name="cil-lock-locked" class="me-2"></svg>
-            Change Token
-        </button>
-    </div>
 </div>
 
 <c-row>
@@ -248,135 +50,10 @@
 
                     <c-tabs-content>
                         <c-tab-panel class="p-3" [itemKey]="0">
-                            <c-row class="mb-4">
-                                <c-col>
-                                    <c-input-group class="dashboard-search-box">
-                                        <span cInputGroupText>
-                                          <svg cIcon name="cil-magnifying-glass"></svg>
-                                        </span>
-                                        <input
-                                                aria-label="Filter repositories"
-                                                type="text"
-                                                class="form-control"
-                                                placeholder="Search repositories by name, URL, or team..."
-                                                [value]="repoSearchTerm"
-                                                (input)="updateFilter($event)"
-                                        />
-                                    </c-input-group>
-                                </c-col>
-                            </c-row>
-
-                            <c-row class="mb-3">
-                                <c-col>
-                                    <button
-                                            cButton
-                                            color="secondary"
-                                            size="sm"
-                                            variant="ghost"
-                                            class="mb-2 text-body-secondary"
-                                            (click)="toggleStatusLegend()"
-                                    >
-                                        <svg cIcon name="cil-info" class="me-1"></svg>
-                                        {{ showStatusLegend ? 'Hide Status Legend' : 'View Status Legend' }}
-                                    </button>
-
-                                    <div class="status-legend d-flex gap-4 align-items-center flex-wrap"
-                                         *ngIf="showStatusLegend">
-                                        <div class="legend-item d-flex align-items-center">
-                                            <span class="status-indicator danger"></span>
-                                            <small>Critical Issues</small>
-                                        </div>
-                                        <div class="legend-item d-flex align-items-center">
-                                            <span class="status-indicator warning"></span>
-                                            <small>Warnings</small>
-                                        </div>
-                                        <div class="legend-item d-flex align-items-center">
-                                            <span class="status-indicator success"></span>
-                                            <small>No Issues</small>
-                                        </div>
-                                        <div class="legend-item d-flex align-items-center">
-                                            <span class="status-indicator neutral"></span>
-                                            <small>Not Scanned</small>
-                                        </div>
-                                        <div class="legend-item d-flex align-items-center">
-                                            <c-spinner size="sm"></c-spinner>
-                                            <small class="ms-2">Running</small>
-                                        </div>
-                                    </div>
-                                </c-col>
-                            </c-row>
-
-                            <ngx-datatable
-                                    class="bootstrap security-table"
-                                    [rows]="rows"
-                                    [columns]="columns"
-                                    [count]="repoTotalCount"
-                                    [offset]="repoCurrentPage"
-                                    [limit]="repoPageSize"
-                                    [externalPaging]="true"
-                                    [loadingIndicator]="reposLoading"
-                                    [selectionType]="selectionType.multiClick"
-                                    (select)="onSelect($event)"
-                                    (page)="onRepoPage($event)"
-                                    [selected]="selectedRepos"
-                                    [rowIdentity]="rowIdentity"
-                                    [selectAllRowsOnPage]="false"
-                                    [columnMode]="'force'"
-                                    [footerHeight]="50"
-                                    [headerHeight]="50"
-                                    [rowHeight]="'auto'">
-
-                                <ngx-datatable-column name="" prop="name2" [width]="60" [sortable]="false" [resizeable]="false">
-                                    <ng-template ngx-datatable-cell-template let-row="row">
-                                        <button type="button" class="btn btn-sm row-open-btn" (click)="click(row)"
-                                                cTooltip="Open repository details">
-                                            <svg cIcon name="cil-magnifying-glass"></svg>
-                                        </button>
-                                    </ng-template>
-                                </ngx-datatable-column>
-
-                                <ngx-datatable-column name="Repository" prop="target" [width]="350">
-                                    <ng-template ngx-datatable-cell-template let-row="row">
-                                        <div class="d-flex flex-column repo-name-cell">
-                                            <a class="repo-name" role="button" (click)="click(row)">{{ row.target }}</a>
-                                            <small class="text-muted">
-                                                <a href="{{ row.repo_url }}" target="_blank" class="repo-link">
-                                                    <svg cIcon name="cil-external-link" size="sm" class="me-1"></svg>
-                                                    {{ row.repo_url }}
-                                                </a>
-                                            </small>
-                                        </div>
-                                    </ng-template>
-                                </ngx-datatable-column>
-
-                                <ngx-datatable-column name="Team" prop="team" [width]="150">
-                                    <ng-template ngx-datatable-cell-template let-row="row">
-                                        <span class="team-badge">{{ row.team }}</span>
-                                    </ng-template>
-                                </ngx-datatable-column>
-
-                                <ngx-datatable-column name="Security Posture" [width]="320" [sortable]="false">
-                                    <ng-template ngx-datatable-cell-template let-row="row">
-                                        <div class="d-flex align-items-center security-posture-cell">
-
-                                            <div class="overall-risk-indicator me-3" [cTooltip]="'Overall Risk: ' + getOverallRiskStatus(row)">
-                                                <svg cIcon [name]="getOverallRiskIcon(row)" size="lg"
-                                                     [ngClass]="getOverallRiskClass(row)"></svg>
-                                            </div>
-
-                                            <div class="scan-health-bar d-flex flex-wrap gap-1">
-                                                <div class="scan-block" [cTooltip]="'SAST: ' + row.sast" [ngClass]="getScanStatusClass(row.sast)">SAST</div>
-                                                <div class="scan-block" [cTooltip]="'DAST: ' + row.dast" [ngClass]="getScanStatusClass(row.dast)">DAST</div>
-                                                <div class="scan-block" [cTooltip]="'SCA: ' + row.sca" [ngClass]="getScanStatusClass(row.sca)">SCA</div>
-                                                <div class="scan-block" [cTooltip]="'Secrets: ' + row.secrets" [ngClass]="getScanStatusClass(row.secrets)">SECR</div>
-                                                <div class="scan-block" [cTooltip]="'IaC: ' + row.iac" [ngClass]="getScanStatusClass(row.iac)">IAC</div>
-                                                <div class="scan-block" [cTooltip]="'GitLab: ' + row.gitlab" [ngClass]="getScanStatusClass(row.gitlab)">GIT</div>
-                                            </div>
-                                        </div>
-                                    </ng-template>
-                                </ngx-datatable-column>
-
-                            </ngx-datatable>
+                            <app-repository-list [canManage]="isAdmin || isTeamManager" [refresh]="repoListVersion"
+                                                 (changeTeam)="selectedRepos = $event; openChangeTeamModal()"
+                                                 (changeToken)="selectedRepos = $event; openChangeTokenModal()"
+                                                 (notice)="showToast($event.color, $event.text)"></app-repository-list>
                         </c-tab-panel>
                     </c-tabs-content>
 
@@ -1312,7 +989,7 @@
         <div class="mb-3">
             <small>Repositories:</small>
             <ul class="list-group list-group-flush" style="max-height: 150px; overflow-y: auto;">
-                <li *ngFor="let repo of selectedRepos" class="list-group-item py-1 px-0">{{ repo.target }}</li>
+                <li *ngFor="let repo of selectedRepos" class="list-group-item py-1 px-0">{{ repo.name }}</li>
             </ul>
         </div>
 
@@ -1344,7 +1021,7 @@
         <div class="mb-3">
             <small>Repositories:</small>
             <ul class="list-group list-group-flush" style="max-height: 150px; overflow-y: auto;">
-                <li *ngFor="let repo of selectedRepos" class="list-group-item py-1 px-0">{{ repo.target }}</li>
+                <li *ngFor="let repo of selectedRepos" class="list-group-item py-1 px-0">{{ repo.name }}</li>
             </ul>
         </div>
 

@@ -1,0 +1,36 @@
+import { Injectable } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../environments/environment';
+import { RepositoryPage, RepositoryQuery } from '../model/repository-list.models';
+
+/** Client of GET /api/v2/repositories: the repositories the user may see, with their risk at a glance. */
+@Injectable({
+  providedIn: 'root'
+})
+export class RepositoryListService {
+  private readonly baseUrl = environment.backendUrl + '/api/v2/repositories';
+
+  constructor(private http: HttpClient) {}
+
+  list(query: RepositoryQuery): Observable<RepositoryPage> {
+    let params = new HttpParams()
+      .set('sort', query.sort)
+      .set('ascending', String(query.ascending))
+      .set('page', String(query.page))
+      .set('size', String(query.size));
+    if (query.search.trim()) {
+      params = params.set('search', query.search.trim());
+    }
+    if (query.teamIds.length) {
+      params = params.set('teamIds', query.teamIds.join(','));
+    }
+    if (query.criticalities.length) {
+      params = params.set('criticalities', query.criticalities.join(','));
+    }
+    if (query.attention.length) {
+      params = params.set('attention', query.attention.join(','));
+    }
+    return this.http.get<RepositoryPage>(this.baseUrl, { params, withCredentials: true });
+  }
+}

@@ -6,13 +6,10 @@ import {
     Renderer2,
     ViewChild,
     TemplateRef,
-    signal,
-    WritableSignal,
-    effect, Output, EventEmitter
+    Output, EventEmitter
 } from '@angular/core';
 import {FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators} from '@angular/forms';
-import {ChartOptions} from 'chart.js';
-import {NgxDatatableModule, SelectionType} from '@swimlane/ngx-datatable';
+import {NgxDatatableModule} from '@swimlane/ngx-datatable';
 import {
     AvatarComponent,
     ButtonDirective,
@@ -31,11 +28,8 @@ import {
     TableDirective, TabPanelComponent, TabsComponent, TabsContentComponent, TabsListComponent,
     TextColorDirective, ToastBodyComponent, ToastComponent, ToasterComponent, ToastHeaderComponent, TooltipDirective
 } from '@coreui/angular';
-import {ChartjsComponent} from '@coreui/angular-chartjs';
 import {IconDirective} from '@coreui/icons-angular';
 import {WidgetsBrandComponent} from '../widgets/widgets-brand/widgets-brand.component';
-import {WidgetsDropdownComponent} from '../widgets/widgets-dropdown/widgets-dropdown.component';
-import {DashboardChartsData, IChartProps} from './dashboard-charts-data';
 import {DatePipe, DOCUMENT, NgClass, NgForOf, NgIf, NgStyle} from "@angular/common";
 import {IconSetService, IconSetModule} from "@coreui/icons-angular";
 import {brandSet, cilEnvelopeOpen, flagSet, freeSet} from "@coreui/icons";
@@ -49,9 +43,9 @@ import {GitHubService} from "../../service/GitHubService";
 import {GiteaService} from "../../service/GiteaService";
 import {BitbucketService} from "../../service/BitbucketService";
 import {CloudService} from "../../service/CloudService";
-import {StatsService} from "../../service/StatsService";
-import {VulnerabilitySummary, VulnerabilityTrendDataPoint} from "../../model/stats.models";
 import {AppConfigService} from "../../service/AppConfigService";
+import {RepositoryKpiStripComponent} from "./components/repository-kpi-strip.component";
+import {RepositoryListComponent} from "./components/repository-list.component";
 
 interface RepoRow {
     id: number;
@@ -111,16 +105,16 @@ interface CloudSubscription {
     styleUrls: ['dashboard.component.scss'],
     standalone: true,
     imports: [
-        WidgetsDropdownComponent, CardComponent, CardBodyComponent,
+        CardComponent, CardBodyComponent,
         RowComponent, ColComponent, ButtonDirective, IconDirective, ReactiveFormsModule,
-        ChartjsComponent,
         CardHeaderComponent,
         NgxDatatableModule, ModalComponent, ModalHeaderComponent, ModalBodyComponent,
         ModalFooterComponent, InputGroupComponent, InputGroupTextDirective,
         FormControlDirective, NgIf, FormSelectDirective, FormDirective, RowDirective,
         ModalTitleDirective, SpinnerComponent, TooltipDirective, NgForOf, ToasterComponent,
         ToastComponent, ToastHeaderComponent, ToastBodyComponent, TabDirective, TabsComponent,
-        TabsListComponent, TabsContentComponent, TabPanelComponent, NgClass, RouterLink, DatePipe
+        TabsListComponent, TabsContentComponent, TabPanelComponent, NgClass, RouterLink, DatePipe,
+        RepositoryKpiStripComponent, RepositoryListComponent
     ]
 })
 export class DashboardComponent implements OnInit {
@@ -151,10 +145,8 @@ export class DashboardComponent implements OnInit {
     private repositoryProvidersLoaded = false;
     private repositoryProvidersLoading = false;
     activeTab = 0;
-    widgetStats: any;
     canManage: boolean = false;
     @Output() userRoleSet: EventEmitter<string> = new EventEmitter<string>();
-    trendDataLoaded: boolean = false;
     appInfo: any;
     role: string | null = "none";
     public visibleConnectProvider = false;
@@ -170,152 +162,20 @@ export class DashboardComponent implements OnInit {
         { prop: 'syncedRepoCount', name: 'Synced Repositories' }
     ];
     selectedRepos: any[] = [];
+    /** Changes whenever repositories were added or changed, so the list and its numbers load again. */
+    repoListVersion = 0;
     visibleChangeTeamModal = false;
     changeTeamForm: FormGroup;
     visibleChangeTokenModal = false;
     changeTokenForm: FormGroup;
-    selectionType = SelectionType;
-    public rowIdentity = (row: any): any => {
-        return row.id;
-    };
 
 
 
 
-    // Security overview section properties
-    showSecurityOverview: boolean = true;
-    securityStats: VulnerabilitySummary | null = null;
-    securityTrendData: VulnerabilityTrendDataPoint[] = [];
-    vulnerabilityTrendData: any = null;
-    chartOptions: any = {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: {
-            duration: 1000,
-            easing: 'easeOutQuart'
-        },
-        plugins: {
-            legend: {
-                position: 'top',
-                labels: {
-                    boxWidth: 12,
-                    usePointStyle: true,
-                    pointStyle: 'circle',
-                    padding: 15,
-                    font: {
-                        size: 11,
-                        weight: 'bold'
-                    }
-                }
-            },
-            tooltip: {
-                mode: 'index',
-                intersect: false,
-                backgroundColor: 'rgba(33, 37, 41, 0.85)',
-                titleFont: {
-                    size: 13,
-                    weight: 'bold'
-                },
-                bodyFont: {
-                    size: 12
-                },
-                padding: 10,
-                cornerRadius: 4,
-                displayColors: true,
-                borderColor: 'rgba(255, 255, 255, 0.1)',
-                borderWidth: 1,
-                caretSize: 6,
-                callbacks: {
-                    label: function(context: any) {
-                        let label = context.dataset.label || '';
-                        if (label) {
-                            label += ': ';
-                        }
-                        if (context.parsed.y !== null) {
-                            label += context.parsed.y;
-                        }
-                        return label;
-                    }
-                }
-            }
-        },
-        scales: {
-            x: {
-                grid: {
-                    display: false,
-                    drawBorder: false
-                },
-                ticks: {
-                    maxRotation: 0,
-                    padding: 8,
-                    font: {
-                        size: 10
-                    },
-                    color: 'rgba(120, 130, 140, 0.8)'
-                }
-            },
-            y: {
-                beginAtZero: true,
-                grid: {
-                    color: 'rgba(120, 130, 140, 0.1)',
-                    drawBorder: false,
-                    lineWidth: 1,
-                    drawTicks: false
-                },
-                ticks: {
-                    padding: 10,
-                    count: 5,
-                    stepSize: Math.ceil(10 / 5),
-                    font: {
-                        size: 10
-                    },
-                    color: 'rgba(120, 130, 140, 0.8)'
-                },
-                border: {
-                    display: false
-                }
-            }
-        },
-        layout: {
-            padding: {
-                top: 10,
-                right: 15,
-                bottom: 15,
-                left: 15
-            }
-        },
-        elements: {
-            line: {
-                tension: 0.35
-            },
-            point: {
-                radius: 2,
-                hitRadius: 30,
-                hoverRadius: 5
-            }
-        },
-        interaction: {
-            mode: 'index',
-            intersect: false
-        },
-        hover: {
-            mode: 'nearest',
-            intersect: false,
-            animationDuration: 200
-        }
-    };
-
-    rows: CodeRepo[] = [];
-    repoTotalCount = 0;
-    repoPageSize = 10;
-    repoCurrentPage = 0;
-    repoSearchTerm = '';
-    reposLoading = false;
     repoRows: RepoRow[] = []
     allImportRepoRows: RepoRow[] = [];
     filteredImportRepoRows: RepoRow[] = [];
     importRepoSearchTerm = '';
-    columns: any[] = [];
 
     cloudRows: CloudSubscription[] = [];
     cloudTotalCount = 0;
@@ -335,7 +195,6 @@ export class DashboardComponent implements OnInit {
     importRepoPageSize = 50;
     importRepoCurrentPage = 0;
     providerSearchTerm = '';
-    private repoSearchDebounceTimer?: ReturnType<typeof setTimeout>;
     private cloudSearchDebounceTimer?: ReturnType<typeof setTimeout>;
     private teamsSearchDebounceTimer?: ReturnType<typeof setTimeout>;
     private providerSearchDebounceTimer?: ReturnType<typeof setTimeout>;
@@ -343,7 +202,6 @@ export class DashboardComponent implements OnInit {
     readonly #destroyRef: DestroyRef = inject(DestroyRef);
     readonly #document: Document = inject(DOCUMENT);
     readonly #renderer: Renderer2 = inject(Renderer2);
-    readonly #chartsData: DashboardChartsData = inject(DashboardChartsData);
 
 
     constructor(
@@ -358,7 +216,6 @@ export class DashboardComponent implements OnInit {
         private giteaService: GiteaService,
         private bitbucketService: BitbucketService,
         private cloudService: CloudService,
-        private statsService: StatsService,
         private appInfoService: AppConfigService
     ) {
         // iconSet singleton
@@ -392,9 +249,6 @@ export class DashboardComponent implements OnInit {
             accessToken: ['', Validators.required]
         });
         this.#destroyRef.onDestroy(() => {
-            if (this.repoSearchDebounceTimer) {
-                clearTimeout(this.repoSearchDebounceTimer);
-            }
             if (this.cloudSearchDebounceTimer) {
                 clearTimeout(this.cloudSearchDebounceTimer);
             }
@@ -405,13 +259,6 @@ export class DashboardComponent implements OnInit {
                 clearTimeout(this.providerSearchDebounceTimer);
             }
         });
-    }
-    onSelect({ selected }: { selected: any[] }) {
-        // This creates a new array reference, which is a clearer signal to Angular
-        // that the data has changed.
-        console.log('Select event fired:', selected);
-
-        this.selectedRepos = [...selected];
     }
 
 
@@ -450,7 +297,7 @@ export class DashboardComponent implements OnInit {
                 this.showToast('success', 'Teams changed successfully for selected repositories.');
                 this.visibleChangeTeamModal = false;
                 this.selectedRepos = []; // Clear selection
-                this.loadCodeRepos(this.repoCurrentPage); // Refresh the repository list
+                this.repoListVersion++;
             },
             error: (err) => {
                 this.showToast('danger', `Error changing teams: ${err.error?.message || 'Please try again.'}`);
@@ -481,7 +328,7 @@ export class DashboardComponent implements OnInit {
                 this.visibleChangeTokenModal = false;
                 this.selectedRepos = [];
                 this.changeTokenForm.reset();
-                this.loadCodeRepos(this.repoCurrentPage);
+                this.repoListVersion++;
             },
             error: (err) => {
                 this.showToast('danger', `Error changing access token: ${err.error?.message || 'Please try again.'}`);
@@ -520,11 +367,6 @@ export class DashboardComponent implements OnInit {
         });
     }
 
-    public mainChart: IChartProps = {type: 'line'};
-    public mainChartRef: WritableSignal<any> = signal(undefined);
-
-    public chart: Array<IChartProps> = [];
-
     ngOnInit(): void {
         let userRole = localStorage.getItem('userRole');
         this.role = userRole;
@@ -543,41 +385,9 @@ export class DashboardComponent implements OnInit {
                 this.router.navigate(['/login']);
             }
         });
-        this.loadCodeRepos();
-        this.loadSecurityData();
-        this.initColumns();
         this.initCloudColumns();
         this.initTeamsColumns();
-        this.initCharts();
-        this.updateChartOnColorModeChange();
-        this.loadWidgetStats();
         this.loadAppInfo();
-    }
-
-    // Load security data for the overview section
-    loadSecurityData(): void {
-        // Load summary data
-        this.statsService.getVulnerabilitySummary(null).subscribe({
-            next: (data) => {
-                this.securityStats = data;
-            },
-            error: (error) => {
-                console.error('Error loading security summary data:', error);
-            }
-        });
-        this.trendDataLoaded = false; // Reset loading flag before making the request
-
-        // Load trend data (last 30 days)
-        this.statsService.getVulnerabilityTrend(null, 30).subscribe({
-            next: (data) => {
-                this.securityTrendData = data;
-                this.trendDataLoaded = true; // Set flag to true regardless of data content
-                this.prepareVulnerabilityTrendChart();
-            },
-            error: (error) => {
-                console.error('Error loading security trend data:', error);
-            }
-        });
     }
 
     // Add this new method to fetch data
@@ -621,206 +431,6 @@ export class DashboardComponent implements OnInit {
                 console.error('Failed to load app info:', err);
             }
         });
-    }
-    // Toggle security overview section visibility
-    toggleSecurityOverview(): void {
-        this.showSecurityOverview = !this.showSecurityOverview;
-    }
-
-    // Prepare vulnerability trend chart data
-    prepareVulnerabilityTrendChart(): void {
-        if (!this.securityTrendData || this.securityTrendData.length === 0) {
-            return;
-        }
-
-        // Sort data by date ascending
-        this.securityTrendData.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-        // Extract dates for labels
-        const labels = this.securityTrendData.map(item => {
-            const date = new Date(item.date);
-            return `${date.getMonth() + 1}/${date.getDate()}`;
-        });
-
-        // Create datasets for critical and high vulnerabilities (simplified for dashboard)
-        const criticalData = this.securityTrendData.map(item =>
-            (item.sastCritical || 0) + (item.scaCritical || 0) +
-            (item.iacCritical || 0) + (item.secretsCritical || 0) + (item.dastCritical || 0)
-            + (item.gitlabCritical || 0)
-        );
-
-        const highData = this.securityTrendData.map(item =>
-            (item.sastHigh || 0) + (item.scaHigh || 0) +
-            (item.iacHigh || 0) + (item.secretsHigh || 0) + (item.dastHigh || 0)
-            + (item.gitlabHigh || 0)
-        );
-
-        // Create background gradient for chart
-        const createGradient = (ctx: CanvasRenderingContext2D, color: string, opacity: number) => {
-            const gradient = ctx.createLinearGradient(0, 0, 0, 250);
-            gradient.addColorStop(0, `${color}${Math.floor(opacity * 255).toString(16).padStart(2, '0')}`);
-            gradient.addColorStop(1, `${color}00`);
-            return gradient;
-        };
-
-        this.vulnerabilityTrendData = {
-            labels: labels,
-            datasets: [
-                {
-                    label: 'Critical',
-                    data: criticalData,
-                    borderColor: '#dc3545',
-                    backgroundColor: function(context: any) {
-                        const chart = context.chart;
-                        const {ctx} = chart;
-                        return createGradient(ctx, '#dc3545', 0.3);
-                    },
-                    borderWidth: 2,
-                    fill: true,
-                    pointBackgroundColor: '#dc3545',
-                    pointBorderColor: '#ffffff',
-                    pointHoverBackgroundColor: '#ffffff',
-                    pointHoverBorderColor: '#dc3545',
-                    pointHoverBorderWidth: 2,
-                    pointHoverRadius: 6,
-                    pointRadius: 4,
-                    tension: 0.3
-                },
-                {
-                    label: 'High',
-                    data: highData,
-                    borderColor: '#fd7e14',
-                    backgroundColor: function(context: any) {
-                        const chart = context.chart;
-                        const {ctx} = chart;
-                        return createGradient(ctx, '#fd7e14', 0.3);
-                    },
-                    borderWidth: 2,
-                    fill: true,
-                    pointBackgroundColor: '#fd7e14',
-                    pointBorderColor: '#ffffff',
-                    pointHoverBackgroundColor: '#ffffff',
-                    pointHoverBorderColor: '#fd7e14',
-                    pointHoverBorderWidth: 2,
-                    pointHoverRadius: 6,
-                    pointRadius: 4,
-                    tension: 0.3
-                }
-            ]
-        };
-    }
-
-    // Get security trend indicator (up/down/stable)
-    getSecurityTrendIcon(type: string): string {
-        const trend = this.getSecurityTrend(type);
-        if (trend === 'up') return 'cil-arrow-top';
-        if (trend === 'down') return 'cil-arrow-bottom';
-        return 'cil-minus';
-    }
-
-    // Get CSS class for trend indicator
-    getSecurityTrendClass(type: string): string {
-        const trend = this.getSecurityTrend(type);
-        if (trend === 'up') return 'text-danger';
-        if (trend === 'down') return 'text-success';
-        return 'text-muted';
-    }
-
-    // Get text for trend indicator
-    getSecurityTrendText(type: string): string {
-        const trend = this.getSecurityTrend(type);
-        if (trend === 'up') return 'Increasing';
-        if (trend === 'down') return 'Decreasing';
-        return 'Stable';
-    }
-
-    // Calculate security trend (up/down/stable)
-    getSecurityTrend(type: string): string {
-        if (this.securityTrendData.length < 2) return 'stable';
-
-        const latestDataPoint = this.securityTrendData[this.securityTrendData.length - 1];
-        const previousDataPoint = this.securityTrendData[this.securityTrendData.length - 2];
-
-        let latest = 0;
-        let previous = 0;
-
-        if (type === 'critical') {
-            latest = (latestDataPoint.sastCritical || 0) + (latestDataPoint.scaCritical || 0) +
-                (latestDataPoint.iacCritical || 0) + (latestDataPoint.secretsCritical || 0) + (latestDataPoint.dastCritical || 0) + (latestDataPoint.gitlabCritical || 0);
-
-            previous = (previousDataPoint.sastCritical || 0) + (previousDataPoint.scaCritical || 0) +
-                (previousDataPoint.iacCritical || 0) + (previousDataPoint.secretsCritical || 0) + (previousDataPoint.dastCritical || 0) + (previousDataPoint.gitlabCritical || 0);
-        } else if (type === 'high') {
-            latest = (latestDataPoint.sastHigh || 0) + (latestDataPoint.scaHigh || 0) +
-                (latestDataPoint.iacHigh || 0) + (latestDataPoint.secretsHigh || 0) + (latestDataPoint.dastHigh || 0) + (latestDataPoint.gitlabHigh || 0);
-
-            previous = (previousDataPoint.sastHigh || 0) + (previousDataPoint.scaHigh || 0) +
-                (previousDataPoint.iacHigh || 0) + (previousDataPoint.secretsHigh || 0) + (previousDataPoint.dastHigh || 0) + (previousDataPoint.gitlabHigh || 0);
-        } else if (type === 'total') {
-            latest = latestDataPoint.openFindings || 0;
-            previous = previousDataPoint.openFindings || 0;
-        }
-
-        if (latest === previous) return 'stable';
-        return latest > previous ? 'up' : 'down';
-    }
-
-    // Calculate a simple security score based on findings
-    calculateSecurityScore(): string {
-        if (!this.securityStats) {
-            return 'N/A';
-        }
-
-        // Simple scoring algorithm: 100 - (critical*5 + high*3 + medium)/(total repos * 10)
-        // This is just an example - real scoring would be more sophisticated
-        const criticalPenalty = (this.securityStats.criticalTotal || 0) * 5;
-        const highPenalty = (this.securityStats.highTotal || 0) * 3;
-        const mediumPenalty = (this.securityStats.mediumTotal || 0);
-
-        const totalRepos = this.securityStats.totalRepos || 1; // Avoid division by zero
-        const totalPenalty = criticalPenalty + highPenalty + mediumPenalty;
-
-        let score = 100 - (totalPenalty / (totalRepos * 10));
-        score = Math.max(0, Math.min(100, score)); // Ensure score is between 0-100
-
-        // Format as letter grade based on score
-        if (score >= 90) return 'A';
-        if (score >= 80) return 'B';
-        if (score >= 70) return 'C';
-        if (score >= 60) return 'D';
-        return 'F';
-    }
-
-    loadCodeRepos(page = 0) {
-        this.reposLoading = true;
-        this.dashboardService.getReposPaged(page, this.repoPageSize, this.repoSearchTerm).subscribe({
-            next: (response) => {
-                this.rows = response.content ?? [];
-                this.repoTotalCount = response.totalElements ?? this.rows.length;
-                this.repoCurrentPage = response.number ?? page;
-                this.temp = [...this.rows]; // Keep a backup of the original rows for filtering
-                // Invalidate cached full repo list used for team-level status aggregation.
-                this.reposForTeams = [];
-                this.reposForTeamsLoaded = false;
-                if (this.activeTab === 2) {
-                    this.ensureReposForTeamsLoaded(true);
-                }
-                this.reposLoading = false;
-            },
-            error: (error) => {
-                // Handle error
-                console.error('Error loading code repos:', error);
-                this.reposLoading = false;
-            }
-        });
-    }
-
-    onRepoPage(event: { offset: number }) {
-        const requestedPage = event?.offset ?? 0;
-        if (requestedPage === this.repoCurrentPage) {
-            return;
-        }
-        this.loadCodeRepos(requestedPage);
     }
 
     loadCloudSubscriptions(page = 0) {
@@ -891,44 +501,9 @@ export class DashboardComponent implements OnInit {
         });
     }
 
-    loadWidgetStats() {
-        // First load existing widget stats if available
-        this.dashboardService.getAggregatedStats().subscribe({
-            next: (response) => {
-                this.widgetStats = response || {};
-
-                // Now load additional metrics from StatsService
-                this.loadDashboardMetrics();
-            },
-            error: (error) => {
-                console.error('Error loading widget stats:', error);
-                // Initialize widgetStats to prevent null reference errors
-                this.widgetStats = {};
-                // Try to load dashboard metrics anyway
-                this.loadDashboardMetrics();
-            }
-        });
-    }
-
     /**
      * Load additional dashboard metrics (teams count, scan counts, etc.)
      */
-    loadDashboardMetrics() {
-        this.statsService.getDashboardMetrics().subscribe({
-            next: (response) => {
-                // Merge the metrics into widgetStats
-                this.widgetStats = {
-                    ...this.widgetStats,
-                    teams: response.teams,
-                    totalScans: response.totalScans,
-                    monthlyScans: response.monthlyScans
-                };
-            },
-            error: (error) => {
-                console.error('Error loading dashboard metrics:', error);
-            }
-        });
-    }
 
     loadTeams() {
         this.ensureTeamsLoaded(true);
@@ -1003,6 +578,9 @@ export class DashboardComponent implements OnInit {
             next: (response) => {
                 this.reposForTeams = response ?? [];
                 this.reposForTeamsLoaded = true;
+                if (this.allImportRepoRows.length) {
+                    this.updateImportRepoRows(this.allImportRepoRows);
+                }
                 if (this.teamsLoaded) {
                     this.rebuildTeamsWithStatuses();
                 }
@@ -1055,10 +633,6 @@ export class DashboardComponent implements OnInit {
         if (tabIndex === 3) {
             this.ensureRepositoryProvidersLoaded();
         }
-    }
-
-    isRepoTabLoading(): boolean {
-        return this.reposLoading;
     }
 
     isCloudTabLoading(): boolean {
@@ -1114,16 +688,6 @@ export class DashboardComponent implements OnInit {
         return { cloudScan: 'UNKNOWN' };
     }
 
-    initColumns(): void {
-        this.columns = [
-            {name: 'Actions', cellTemplate: this.actionsTemplate},
-            {prop: 'target', name: 'Target'},
-            {prop: 'team', name: 'Team'},
-            {prop: 'apps', name: 'Apps'},
-            {prop: 'risk', name: 'Risk'}
-        ];
-    }
-
     initCloudColumns(): void {
         this.cloudColumns = [
             {name: 'Actions', cellTemplate: this.actionsTemplate},
@@ -1143,39 +707,8 @@ export class DashboardComponent implements OnInit {
         ];
     }
 
-    initCharts(): void {
-        this.mainChart = this.#chartsData.mainChart;
-    }
-
-    updateChartOnColorModeChange() {
-        const unListen = this.#renderer.listen(this.#document.documentElement, 'ColorSchemeChange', () => {
-            this.setChartStyles();
-        });
-
-        this.#destroyRef.onDestroy(() => {
-            unListen();
-        });
-    }
-
-    setChartStyles() {
-        if (this.mainChartRef()) {
-            setTimeout(() => {
-                const options: ChartOptions = {...this.mainChart.options};
-                const scales = this.#chartsData.getScales();
-                this.mainChartRef().options.scales = {...options.scales, ...scales};
-                this.mainChartRef().update();
-            });
-        }
-    }
-
-    temp = [...this.rows]; // a copy of the original rows for filtering
     cloudTemp = [...this.cloudRows]
     teamsTemp = [...this.teams]
-
-    updateFilter(event: any) {
-        this.repoSearchTerm = (event.target.value || '').trim();
-        this.runDebouncedSearch('repo');
-    }
 
     updateCloudFilter(event: any) {
         this.cloudSearchTerm = (event.target.value || '').trim();
@@ -1192,12 +725,8 @@ export class DashboardComponent implements OnInit {
         this.runDebouncedSearch('provider');
     }
 
-    private runDebouncedSearch(target: 'repo' | 'cloud' | 'teams' | 'provider'): void {
+    private runDebouncedSearch(target: 'cloud' | 'teams' | 'provider'): void {
         const execute = () => {
-            if (target === 'repo') {
-                this.loadCodeRepos(0);
-                return;
-            }
             if (target === 'cloud') {
                 this.loadCloudSubscriptions(0);
                 return;
@@ -1210,9 +739,7 @@ export class DashboardComponent implements OnInit {
         };
 
         let timerRef: ReturnType<typeof setTimeout> | undefined;
-        if (target === 'repo') {
-            timerRef = this.repoSearchDebounceTimer;
-        } else if (target === 'cloud') {
+        if (target === 'cloud') {
             timerRef = this.cloudSearchDebounceTimer;
         } else if (target === 'teams') {
             timerRef = this.teamsSearchDebounceTimer;
@@ -1225,9 +752,7 @@ export class DashboardComponent implements OnInit {
         }
 
         const nextTimer = setTimeout(execute, DashboardComponent.SEARCH_DEBOUNCE_MS);
-        if (target === 'repo') {
-            this.repoSearchDebounceTimer = nextTimer;
-        } else if (target === 'cloud') {
+        if (target === 'cloud') {
             this.cloudSearchDebounceTimer = nextTimer;
         } else if (target === 'teams') {
             this.teamsSearchDebounceTimer = nextTimer;
@@ -1317,7 +842,7 @@ export class DashboardComponent implements OnInit {
     private updateImportRepoRows(repos: RepoRow[]) {
         this.allImportRepoRows = repos.map((repo) => ({
             ...repo,
-            imported: this.rows.some(row => row.repo_url === repo.repo_url)
+            imported: this.reposForTeams.some(row => row.repo_url === repo.repo_url)
         }));
         this.applyImportRepoFilter();
     }
@@ -1348,11 +873,6 @@ export class DashboardComponent implements OnInit {
         this.toastStatus = "danger";
         this.toastMessage = "Error fetching repositories from provider.";
         this.toggleToast();
-    }
-
-    nextPage(row: any) {
-        console.log('Navigating to next page for:', row);
-        // Add your navigation logic here
     }
 
     click(row: any) {
@@ -1430,6 +950,7 @@ export class DashboardComponent implements OnInit {
 
             this.visible = false;
             this.visibleList = true;
+            this.ensureReposForTeamsLoaded(true);
             this.loadImportReposPage(0);
         }
     }
@@ -1466,8 +987,7 @@ export class DashboardComponent implements OnInit {
                 this.toastStatus = "success"
                 this.toastMessage = "Successfully imported repo: " + this.repoUrl
                 this.toggleToast();
-                this.loadCodeRepos(this.repoCurrentPage);
-                this.loadSecurityData(); // Reload security data after adding a repository
+                this.repoListVersion++;
             },
             error: (error) => {
                 this.toastStatus = "danger"
@@ -1567,8 +1087,7 @@ export class DashboardComponent implements OnInit {
                     this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
                         next: () => {
                             this.showToast("success", `Successfully imported repo: ${repoUrl}`);
-                            this.loadCodeRepos(this.repoCurrentPage);
-                            this.loadSecurityData(); // Reload security data after adding a repository
+                            this.repoListVersion++;
                             this.visibleSingleRepoModal = false;
                         },
                         error: (error) => {
@@ -1603,8 +1122,7 @@ export class DashboardComponent implements OnInit {
                     this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
                         next: () => {
                             this.showToast("success", `Successfully imported repo: ${repoUrl}`);
-                            this.loadCodeRepos(this.repoCurrentPage);
-                            this.loadSecurityData(); // Reload security data after adding a repository
+                            this.repoListVersion++;
                             this.visibleSingleRepoModal = false;
                         },
                         error: (error) => {
@@ -1637,8 +1155,7 @@ export class DashboardComponent implements OnInit {
                     this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
                         next: () => {
                             this.showToast("success", `Successfully imported repo: ${repoUrl}`);
-                            this.loadCodeRepos(this.repoCurrentPage);
-                            this.loadSecurityData();
+                            this.repoListVersion++;
                             this.visibleSingleRepoModal = false;
                         },
                         error: (error) => {
@@ -1670,8 +1187,7 @@ export class DashboardComponent implements OnInit {
                     this.dashboardService.createRepo(repoObject, this.selectedRepo.toLowerCase()).subscribe({
                         next: () => {
                             this.showToast("success", `Successfully imported repo: ${repoUrl}`);
-                            this.loadCodeRepos(this.repoCurrentPage);
-                            this.loadSecurityData();
+                            this.repoListVersion++;
                             this.visibleSingleRepoModal = false;
                         },
                         error: (error) => {
@@ -1687,7 +1203,7 @@ export class DashboardComponent implements OnInit {
     }
 
     // Helper method to show toast notifications
-    private showToast(status: string, message: string) {
+    showToast(status: string, message: string) {
         this.toastStatus = status;
         this.toastMessage = message;
         this.toggleToast();
@@ -1778,91 +1294,29 @@ export class DashboardComponent implements OnInit {
         return 'Create a personal access token';
     }
 
-    // Add this property to your DashboardComponent class
-    showStatusLegend: boolean = false;
-
-    // Add this method to your DashboardComponent class
-    toggleStatusLegend() {
-        this.showStatusLegend = !this.showStatusLegend;
-    }
-
     /**
      * Determines the overall risk status by finding the highest severity among all scans.
      * The order of severity is DANGER > RUNNING > WARNING > SUCCESS > NOT_PERFORMED.
      * @param row The repository data row.
      * @returns The highest severity status string.
      */
-    getOverallRiskStatus(row: CodeRepo): string {
-        const statuses = [row.sast, row.dast, row.sca, row.secrets, row.iac, row.gitlab];
-        if (statuses.includes('DANGER')) return 'DANGER';
-        if (statuses.includes('RUNNING')) return 'RUNNING';
-        if (statuses.includes('WARNING')) return 'WARNING';
-        if (statuses.includes('SUCCESS')) return 'SUCCESS';
-        return 'NOT_PERFORMED';
-    }
 
     /**
      * Returns the appropriate CSS class for the overall risk indicator's color.
      * @param row The repository data row.
      * @returns A string with the text color class (e.g., 'text-danger').
      */
-    getOverallRiskClass(row: CodeRepo): string {
-        const status = this.getOverallRiskStatus(row);
-        switch (status) {
-            case 'DANGER':
-                return 'text-danger';
-            case 'WARNING':
-                return 'text-warning';
-            case 'SUCCESS':
-                return 'text-success';
-            case 'RUNNING':
-                return 'text-primary';
-            default:
-                return 'text-muted';
-        }
-    }
 
     /**
      * Returns the CoreUI icon name based on the overall risk status.
      * @param row The repository data row.
      * @returns A string with the icon name (e.g., 'cil-shield-alt').
      */
-    getOverallRiskIcon(row: CodeRepo): string {
-        const status = this.getOverallRiskStatus(row);
-        switch (status) {
-            case 'DANGER':
-                return 'cil-warning';
-            case 'WARNING':
-                return 'cil-shield-alt';
-            case 'SUCCESS':
-                return 'cil-check-circle';
-            case 'RUNNING':
-                return 'cil-running';
-            default:
-                return 'cil-ban';
-        }
-    }
 
     /**
      * Returns the appropriate CSS class for a scan block's background color.
      * @param status The status string of a single scan (e.g., 'DANGER').
      * @returns A string with the status class (e.g., 'status-danger').
      */
-    getScanStatusClass(status: string): string {
-        if (!status) return 'status-neutral';
-        switch (status.toUpperCase()) {
-            case 'DANGER':
-                return 'status-danger';
-            case 'WARNING':
-                return 'status-warning';
-            case 'SUCCESS':
-                return 'status-success';
-            case 'RUNNING':
-                return 'status-running';
-            case 'NOT_PERFORMED':
-            default:
-                return 'status-neutral';
-        }
-    }
 
 }

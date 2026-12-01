@@ -1,0 +1,141 @@
+<div class="insights-ui repo-list">
+  <div class="repo-list-filters" role="group" aria-label="Filter repositories">
+    <input type="search" class="filter-input repo-search" placeholder="Search by name, URL or team"
+           aria-label="Search repositories" [ngModel]="query.search" (ngModelChange)="searchChanged($event)">
+    <select class="filter-input" aria-label="Team" [ngModel]="query.teamIds.length ? query.teamIds[0] : null"
+            (ngModelChange)="update({ teamIds: $event === null ? [] : [$event], page: 0 })">
+      <option [ngValue]="null">All teams</option>
+      <option *ngFor="let team of teams" [ngValue]="team.id">{{ team.name }}</option>
+    </select>
+    <div class="chip-group" role="group" aria-label="Criticality">
+      <button type="button" class="chip" *ngFor="let criticality of criticalities"
+              [class.active]="query.criticalities.includes(criticality)" [attr.aria-pressed]="query.criticalities.includes(criticality)"
+              (click)="toggleCriticality(criticality)">{{ criticalityLabel(criticality) }}</button>
+    </div>
+    <button type="button" class="filter-reset" *ngIf="filtered" (click)="clearFilters()">Clear filters</button>
+  </div>
+
+  <div class="attention-row" role="group" aria-label="Needs attention">
+    <span class="filter-label">Needs attention</span>
+    <button type="button" class="attention-chip" *ngFor="let kind of attentionFilters" [title]="kind.title"
+            [class.active]="query.attention.includes(kind.key)" [attr.aria-pressed]="query.attention.includes(kind.key)"
+            (click)="toggleAttention(kind.key)">
+      {{ kind.label }} <span class="attention-count">{{ data?.attention?.[kind.key] ?? '–' }}</span>
+    </button>
+    <app-segmented-bar class="severity-legend" [parts]="legendParts" [legend]="true" [legendOnly]="true"></app-segmented-bar>
+  </div>
+
+  <div class="selection-bar" *ngIf="canManage && selected.size" role="region" aria-label="Selected repositories">
+    <span class="strong">{{ selected.size }} selected</span>
+    <button type="button" class="view-toggle" [disabled]="busy" (click)="scanSelected()">Run scan</button>
+    <select class="filter-input small" aria-label="Set criticality of the selected repositories" [disabled]="busy"
+            #criticalitySelect (change)="setCriticality($any(criticalitySelect.value)); criticalitySelect.value = ''">
+      <option value="" disabled selected>Set criticality…</option>
+      <option *ngFor="let criticality of criticalities" [value]="criticality">{{ criticalityLabel(criticality) }}</option>
+    </select>
+    <button type="button" class="view-toggle" [disabled]="busy" (click)="changeTeam.emit(selection)">Change team</button>
+    <button type="button" class="view-toggle" [disabled]="busy" (click)="changeToken.emit(selection)">Change token</button>
+    <button type="button" class="filter-reset" (click)="selected.clear()">Clear selection</button>
+  </div>
+
+  <div class="stats-error" *ngIf="error">{{ error }}</div>
+
+  <div class="table-scroll" [class.refreshing]="loading && data">
+    <table class="stats-table repo-table">
+      <thead>
+      <tr>
+        <th class="check-col" *ngIf="canManage">
+          <input type="checkbox" aria-label="Select every repository on this page" [checked]="allSelected" (change)="toggleAll()">
+        </th>
+        <th [attr.aria-sort]="ariaSort('NAME')">
+          <button type="button" class="sort-button" [class.active]="query.sort === 'NAME'" (click)="sortBy('NAME')">
+            Repository<span class="sort-mark" *ngIf="query.sort === 'NAME'">{{ query.ascending ? '▲' : '▼' }}</span></button>
+        </th>
+        <th>Team</th>
+        <th class="num" [attr.aria-sort]="ariaSort('RISK')">
+          <button type="button" class="sort-button" [class.active]="query.sort === 'RISK'" (click)="sortBy('RISK')"
+                  title="Risk score: severity weight × 2 when exploitable × 1.5 when past SLA × criticality, summed over open findings">
+            Risk<span class="sort-mark" *ngIf="query.sort === 'RISK'">{{ query.ascending ? '▲' : '▼' }}</span></button>
+        </th>
+        <th class="bar-col" [attr.aria-sort]="ariaSort('CRITICAL')">
+          <button type="button" class="sort-button" [class.active]="query.sort === 'CRITICAL'" (click)="sortBy('CRITICAL')">
+            Open findings<span class="sort-mark" *ngIf="query.sort === 'CRITICAL'">{{ query.ascending ? '▲' : '▼' }}</span></button>
+        </th>
+        <th class="num" [attr.aria-sort]="ariaSort('BREACHED')">
+          <button type="button" class="sort-button" [class.active]="query.sort === 'BREACHED'" (click)="sortBy('BREACHED')">
+            Past SLA<span class="sort-mark" *ngIf="query.sort === 'BREACHED'">{{ query.ascending ? '▲' : '▼' }}</span></button>
+        </th>
+        <th>14 days</th>
+        <th>Scanners</th>
+        <th [attr.aria-sort]="ariaSort('LAST_SCAN')">
+          <button type="button" class="sort-button" [class.active]="query.sort === 'LAST_SCAN'" (click)="sortBy('LAST_SCAN')">
+            Last scan<span class="sort-mark" *ngIf="query.sort === 'LAST_SCAN'">{{ query.ascending ? '▲' : '▼' }}</span></button>
+        </th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr *ngFor="let row of data?.items" [class.selected-row]="isSelected(row)">
+        <td class="check-col" *ngIf="canManage">
+          <input type="checkbox" [attr.aria-label]="'Select ' + row.name" [checked]="isSelected(row)" (change)="toggle(row)">
+        </td>
+        <td class="repo-cell">
+          <a class="repo-name" [routerLink]="['/show-repo', row.id]">{{ row.name }}</a>
+          <span class="criticality-tag" *ngIf="row.criticality !== 'NORMAL'" [ngClass]="'criticality-' + row.criticality.toLowerCase()">
+            {{ criticalityLabel(row.criticality) }}</span>
+          <div class="muted small repo-meta">
+            <a [href]="row.url" target="_blank" rel="noopener" class="repo-url" [title]="'Open ' + row.url">{{ host(row.url) }}</a>
+            <span *ngIf="row.language"> · {{ row.language }}</span>
+          </div>
+        </td>
+        <td class="muted">{{ row.teamName }}</td>
+        <td class="num strong">{{ row.riskScore }}</td>
+        <td class="bar-col">
+          <a class="open-cell" [routerLink]="['/show-repo', row.id]" [title]="row.open + ' open findings'">
+            <span class="bar-scale" [style.width.%]="barWidth(row)">
+              <app-segmented-bar [parts]="severityParts(row)" [name]="'Open findings of ' + row.name"></app-segmented-bar>
+            </span>
+            <span class="open-counts">
+              <span class="severity-tag severity-critical" *ngIf="row.critical">{{ row.critical }}</span>
+              <span class="severity-tag severity-high" *ngIf="row.high">{{ row.high }}</span>
+              <span class="muted">{{ row.open }} open</span>
+            </span>
+          </a>
+        </td>
+        <td class="num">
+          <span [class.breached]="row.breached > 0">{{ row.breached || '–' }}</span>
+          <span class="exploit-flag" *ngIf="row.exploitable" [title]="row.exploitable + ' with a known exploit or a high EPSS'">⚑ {{ row.exploitable }}</span>
+        </td>
+        <td>
+          <svg class="sparkline" width="64" height="20" viewBox="0 0 64 20" role="img" [attr.aria-label]="trendLabel(row)">
+            <title>{{ trendLabel(row) }}</title>
+            <polyline *ngIf="sparkline(row) as points" [attr.points]="points" fill="none" [attr.stroke]="theme.single"
+                      stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>
+            <line *ngIf="!sparkline(row)" x1="1" y1="10" x2="63" y2="10" class="sparkline-empty"></line>
+          </svg>
+        </td>
+        <td>
+          <span class="scanner-dots" [title]="scansSummary(row)" [attr.aria-label]="scansSummary(row)">
+            <span *ngFor="let scanner of scanners" class="scanner-dot" [ngClass]="'scan-' + row.scanners[scanner.key].toLowerCase()">
+              {{ scanner.label }}</span>
+          </span>
+        </td>
+        <td [title]="row.lastScan ? date(row.lastScan) : 'Never scanned'">
+          <span [class.stale]="row.daysSinceLastScan === null || row.daysSinceLastScan > 7">{{ lastScan(row) }}</span>
+        </td>
+      </tr>
+      <tr *ngIf="data && !data.items.length">
+        <td [attr.colspan]="canManage ? 9 : 8" class="stats-empty">
+          {{ filtered ? 'No repository matches these filters.' : 'No repositories yet. Import some to start scanning.' }}
+        </td>
+      </tr>
+      </tbody>
+    </table>
+    <div class="stats-loading" *ngIf="loading && !data">Loading repositories…</div>
+  </div>
+
+  <div class="repo-pager" *ngIf="data && data.total > query.size">
+    <span class="muted">{{ query.page * query.size + 1 }}–{{ query.page * query.size + data.items.length }} of {{ count(data.total) }}</span>
+    <button type="button" class="view-toggle" [disabled]="query.page === 0" (click)="update({ page: query.page - 1 })">Previous</button>
+    <button type="button" class="view-toggle" [disabled]="query.page + 1 >= pages" (click)="update({ page: query.page + 1 })">Next</button>
+  </div>
+</div>

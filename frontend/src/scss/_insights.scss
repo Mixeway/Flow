@@ -1,8 +1,10 @@
-// Styles of the statistics page and its parts, scoped to .stats-page.
+// Styles of the statistics page and of the insight widgets other pages reuse (stat tiles, segmented bars, tables,
+// chips, filters), scoped to .stats-page, the drill-down modal (.stats-drilldown) and .insights-ui.
 // Severity colors match stats-theme.ts; they mark a swatch beside the text, never the text itself.
 
 .stats-page,
-.stats-drilldown {
+.stats-drilldown,
+.insights-ui {
   --stats-radius: 10px;
   --stats-gap: 1rem;
   --stats-sev-critical: #6e1414;
@@ -22,7 +24,7 @@
   margin: 0 auto;
 }
 
-:root[data-coreui-theme='dark'] :is(.stats-page, .stats-drilldown) {
+:root[data-coreui-theme='dark'] :is(.stats-page, .stats-drilldown, .insights-ui) {
   --stats-sev-critical: #ffb3a6;
   --stats-sev-high: #f5854f;
   --stats-sev-medium: #c97d1c;
@@ -35,7 +37,8 @@
 // ─── Header & filters ─────────────────────────────────────────
 // The drill-down modal may be moved out of the page, so it carries the same styles.
 .stats-page,
-.stats-drilldown {
+.stats-drilldown,
+.insights-ui {
   .stats-header {
     display: flex;
     justify-content: space-between;
@@ -699,6 +702,254 @@
 
     .card-grid.two {
       grid-template-columns: 1fr;
+    }
+  }
+}
+
+// ─── Dashboard: headline numbers and the repository list ─────────
+.insights-ui {
+  &.kpi-strip {
+    display: flex;
+    align-items: stretch;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+
+    .stat-grid {
+      flex: 1;
+    }
+  }
+
+  .stat-grid.four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .kpi-strip-link {
+    align-self: center;
+    white-space: nowrap;
+    font-size: 0.85rem;
+  }
+
+  .repo-list-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .repo-search {
+    flex: 1 1 260px;
+    max-width: 420px;
+  }
+
+  .attention-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.9rem;
+  }
+
+  .attention-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 30px;
+    padding: 0 0.75rem;
+    font-size: 0.8rem;
+    border: 1px solid var(--cui-border-color);
+    border-radius: 15px;
+    background: var(--cui-body-bg);
+    color: var(--cui-body-color);
+
+    &.active {
+      border-color: var(--cui-primary);
+      box-shadow: inset 0 0 0 1px var(--cui-primary);
+      font-weight: 600;
+    }
+  }
+
+  .attention-count {
+    min-width: 20px;
+    padding: 0 0.35rem;
+    border-radius: 10px;
+    background: var(--cui-tertiary-bg);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .selection-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--cui-primary);
+    border-radius: var(--stats-radius);
+    background: color-mix(in srgb, var(--cui-primary) 6%, transparent);
+  }
+
+  .repo-table {
+    td {
+      padding-top: 0.6rem;
+      padding-bottom: 0.6rem;
+    }
+
+    .selected-row td {
+      background: color-mix(in srgb, var(--cui-primary) 6%, transparent);
+    }
+  }
+
+  .check-col {
+    width: 32px;
+  }
+
+  .repo-cell {
+    min-width: 220px;
+    white-space: normal;
+  }
+
+  .repo-name {
+    font-weight: 600;
+    color: var(--cui-body-color);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--cui-primary);
+      text-decoration: underline;
+    }
+  }
+
+  .repo-meta {
+    margin-top: 0.15rem;
+  }
+
+  .repo-url {
+    color: var(--cui-secondary-color);
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .criticality-tag {
+    margin-left: 0.4rem;
+    padding: 0 0.35rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    border: 1px solid var(--cui-border-color);
+    border-radius: 4px;
+    color: var(--cui-secondary-color);
+
+    &.criticality-high {
+      border-color: var(--stats-sev-high);
+      color: var(--cui-body-color);
+    }
+  }
+
+  .open-cell {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .bar-scale {
+    display: block;
+  }
+
+  .severity-legend {
+    margin-left: auto;
+
+    .segmented-legend {
+      margin-top: 0;
+    }
+  }
+
+  .open-counts {
+    display: flex;
+    gap: 0.6rem;
+    margin-top: 0.3rem;
+    font-size: 0.78rem;
+  }
+
+  .breached {
+    font-weight: 600;
+    color: var(--stats-bad);
+  }
+
+  .exploit-flag {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--cui-secondary-color);
+  }
+
+  .sparkline {
+    display: block;
+  }
+
+  .sparkline-empty {
+    stroke: var(--cui-border-color);
+    stroke-width: 1;
+  }
+
+  .scanner-dots {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    justify-content: start;
+    gap: 0.15rem 0.6rem;
+    min-width: 11rem;
+  }
+
+  .scanner-dot {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    gap: 0.25rem;
+    font-size: 0.72rem;
+    color: var(--cui-secondary-color);
+
+    &::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 2px solid var(--cui-border-color);
+      box-sizing: border-box;
+    }
+
+    // The dot carries the outcome; the label stays text-colored. The title lists every scanner in words.
+    &.scan-success::before { background: #0ca30c; border-color: #0ca30c; }
+    &.scan-warning::before { background: #fab219; border-color: #fab219; }
+    &.scan-danger::before { background: #d03b3b; border-color: #d03b3b; }
+    &.scan-running::before { border-color: var(--cui-primary); }
+  }
+
+  .stale {
+    color: var(--stats-bad);
+    font-weight: 600;
+  }
+
+  .repo-pager {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+}
+
+@media (max-width: 992px) {
+  .insights-ui {
+    &.kpi-strip {
+      flex-direction: column;
+    }
+
+    .stat-grid.four {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 }

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, ViewEncapsulation } from '@angular/core';
+import { Component, DestroyRef, OnInit } from '@angular/core';
 import { NgIf } from '@angular/common';
 import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -37,9 +37,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
   imports: [NgIf, RouterLink, TabsComponent, TabsListComponent, TabDirective, TabsContentComponent, TabPanelComponent,
     FilterBarComponent, FindingsDrilldownComponent, OverviewTabComponent, RemediationTabComponent, RankingsTabComponent,
     CoverageTabComponent, AiTriageTabComponent],
-  templateUrl: './statistics.component.html',
-  styleUrls: ['./statistics.component.scss'],
-  encapsulation: ViewEncapsulation.None
+  // Its styles are global (src/scss/_insights.scss): other pages reuse its tiles, bars and tables.
+  templateUrl: './statistics.component.html'
 })
 export class StatisticsComponent implements OnInit {
   filter: StatsFilter | null = null;
