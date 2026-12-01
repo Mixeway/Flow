@@ -66,13 +66,10 @@ import {
     cilVolumeOff,
     cilMagnifyingGlass, freeSet,
 } from '@coreui/icons';
-import { ChartjsComponent } from '@coreui/angular-chartjs';
-import { ChartData } from 'chart.js/dist/types';
 import { RepositoryListService } from '../../service/RepositoryListService';
 import { RepositoryRow } from '../../model/repository-list.models';
 import { FindingDetails, FindingGroup } from '../../model/repository-findings.models';
 import { Subscription } from 'rxjs';
-import { ChartOptions } from 'chart.js';
 import { DatatableComponent, NgxDatatableModule } from '@swimlane/ngx-datatable';
 import {DatePipe, JsonPipe, NgForOf, NgIf} from '@angular/common';
 import { RepoService, SastLlmProgressView } from '../../service/RepoService';
@@ -83,6 +80,8 @@ import { TeamService } from "../../service/TeamService";
 import { JiraService } from "../../service/JiraService";
 import {RepositoryFocus, RepositoryInfoComponent} from "./repository-info/repository-info.component";
 import {RepositoryFindingsComponent} from "./repository-findings/repository-findings.component";
+import { RepositoryOverviewComponent } from './repository-overview/repository-overview.component';
+import { RepositoryDependenciesComponent } from './repository-dependencies/repository-dependencies.component';
 import {VulnerabilityDetailsComponent} from "./vulnerability-details/vulnerability-details.component";
 
 interface Location {
@@ -157,7 +156,6 @@ interface TeamUser {
         CardFooterComponent,
         ProgressComponent,
         CardBodyComponent,
-        ChartjsComponent,
         CardHeaderComponent,
         WidgetStatCComponent,
         TemplateIdDirective,
@@ -197,6 +195,8 @@ interface TeamUser {
         MarkdownModule,
         RepositoryInfoComponent,
         RepositoryFindingsComponent,
+        RepositoryOverviewComponent,
+        RepositoryDependenciesComponent,
         VulnerabilityDetailsComponent,
         JsonPipe,
     ],
@@ -230,93 +230,14 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     isAccordionVisible: boolean[] = [];
     /** Backlog of the last 30 days and headline numbers, from the statistics API. */
     assetStats: AssetStats | null = null;
-    filtersNew: { [key: string]: string } = {
-        group: '',
-        name: '',
-        version: '',
-    };
     scanRunning: boolean = false;
     llmProgress: SastLlmProgressView | null = null;
     private llmProgressTimer: ReturnType<typeof setInterval> | null = null;
     private llmWasActive = false;
     userRole: string = 'USER';
 
-    filteredComponents: any[] = [];
     scanInfos: any[] = [];
     scanInfosFiltered: any[] = [];
-
-    months = [
-        'January',
-        'February',
-        'March',
-        'April',
-        'May',
-        'June',
-        'July',
-        'August',
-        'September',
-        'October',
-        'November',
-        'December',
-    ];
-
-    public options2: ChartOptions<'line'> = {
-        responsive: true,
-        scales: {
-            x: {
-                stacked: true,
-            },
-            y: {
-                stacked: true,
-            },
-        },
-    };
-
-    chartLineData: ChartData = {
-        labels: [],
-        datasets: [
-            {
-                label: 'SAST',
-                backgroundColor: 'rgba(220, 220, 220, 0.2)',
-                borderColor: 'rgba(220, 220, 220, 1)',
-                pointBackgroundColor: 'rgba(220, 220, 220, 1)',
-                pointBorderColor: '#fff',
-                data: [],
-            },
-            {
-                label: 'IaC',
-                backgroundColor: 'rgba(151, 187, 205, 0.2)',
-                borderColor: 'rgb(71, 180, 234)',
-                pointBackgroundColor: 'rgb(71, 163, 211)',
-                pointBorderColor: '#bd7777',
-                data: [],
-            },
-            {
-                label: 'Secrets',
-                backgroundColor: 'rgba(151, 187, 205, 0.2)',
-                borderColor: 'rgb(28, 197, 45)',
-                pointBackgroundColor: 'rgb(102, 190, 107)',
-                pointBorderColor: '#bd7777',
-                data: [],
-            },
-            {
-                label: 'SCA',
-                backgroundColor: 'rgba(151, 187, 205, 0.2)',
-                borderColor: 'rgb(210, 124, 56)',
-                pointBackgroundColor: 'rgb(128, 101, 56)',
-                pointBorderColor: '#bd7777',
-                data: [],
-            },
-            {
-                label: 'DAST',
-                backgroundColor: 'rgba(255, 159, 64, 0.2)', // Example color, adjust as needed
-                borderColor: 'rgb(255, 159, 64)',
-                pointBackgroundColor: 'rgb(255, 159, 64)',
-                pointBorderColor: '#fff',
-                data: [],
-            },
-        ],
-    };
 
     detailsModal: boolean = false;
     selectedRowId: number | null = null;
@@ -328,13 +249,15 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
 
     /** The repository as the dashboard lists it, for the numbers under the header. */
     summary: RepositoryRow | null = null;
+    /** The tab shown; tabs other than the findings load their data the first time they are opened. */
+    activeTab: number = 0;
+    visitedTabs = new Set<number>([0]);
+
     /** Bumped when findings changed, so the list loads them again. */
     findingsVersion: number = 0;
 
     scanInfoLoading: boolean = false;
     scanInfoLimit: number = 20;
-
-    componentsLimit: number = 10;
 
     // Search filter for Scan Info
     scanInfoFilter: string = '';
@@ -399,9 +322,24 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
      * measure zero and render collapsed columns, so re-measure once the panel is shown.
      * The panel fades in over 150ms, so measure again after that to catch the final width.
      */
-    onRepoTabChange(): void {
+    onRepoTabChange(key: string | number | undefined): void {
+        if (typeof key === 'number') {
+            this.activeTab = key;
+            this.visitedTabs.add(key);
+        }
         this.recalculateDatatables();
         setTimeout(() => this.recalculateDatatables(), 250);
+    }
+
+    /** From the dependencies: the findings of one component, whose location is its name:version. */
+    onShowComponentFindings(nameAndVersion: string): void {
+        this.onRepoTabChange(0);
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { q: nameAndVersion, source: 'SCA', status: null, quick: null, severity: null, branch: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+        });
     }
 
     private recalculateDatatables(): void {
@@ -438,45 +376,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         this.loadSummary();
         this.loadFindingStats();
 
-        // Enhanced chart options
-        this.options2 = {
-            responsive: true,
-            maintainAspectRatio: false,
-            scales: {
-                x: {
-                    grid: {
-                        color: 'rgba(0, 0, 0, 0.05)'
-                    }
-                },
-                y: {
-                    beginAtZero: true,
-                    grid: {
-                        color: 'rgba(0, 0, 0, 0.05)'
-                    }
-                }
-            },
-            plugins: {
-                legend: {
-                    position: 'top',
-                    labels: {
-                        boxWidth: 12,
-                        usePointStyle: true,
-                        pointStyle: 'circle'
-                    }
-                },
-                tooltip: {
-                    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-                    padding: 10,
-                    bodyFont: {
-                        size: 12
-                    },
-                    titleFont: {
-                        size: 13,
-                        weight: 'bold'
-                    }
-                }
-            }
-        };
     }
 
     private pollSastLlmProgress(): void {
@@ -513,7 +412,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                     this.repoData.appDataTypes
                 );
                 this.topLanguages = this.getTopLanguages(this.repoData.languages);
-                this.filteredComponents = [...this.repoData?.components];
                 this.scanInfos = response.scanInfos;
                 this.applyScanInfoFilter();
                 this.scanInfoLoading = false;
@@ -550,7 +448,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         this.assetStatsService.load({ repoIds: [+this.repoId] }).subscribe({
             next: (stats) => {
                 this.assetStats = stats;
-                this.prepareChartData();
             },
         });
     }
@@ -806,111 +703,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     getKeys(obj: any): string[] {
         return Object.keys(obj);
     }
-    prepareChartData() {
-        const days = this.assetStats?.days ?? [];
-        const labels = days.map((day) => this.datePipe.transform(day, 'dd MMM'));
-        const openOf = (source: string) => this.assetStats?.bySource[source] ?? days.map(() => 0);
-        const sastData = openOf('SAST');
-        const iacData = openOf('IAC');
-        const secretsData = openOf('SECRETS');
-        const scaData = openOf('SCA');
-        const gitlabData = openOf('GITLAB_SCANNER');
-
-        this.chartLineData = {
-            labels: labels,
-            datasets: [
-                {
-                    label: 'SAST',
-                    backgroundColor: 'rgba(220, 220, 220, 0.2)',
-                    borderColor: 'rgba(220, 220, 220, 1)',
-                    pointBackgroundColor: 'rgba(220, 220, 220, 1)',
-                    pointBorderColor: '#fff',
-                    data: sastData,
-                },
-                {
-                    label: 'IaC',
-                    backgroundColor: 'rgba(151, 187, 205, 0.2)',
-                    borderColor: 'rgb(71, 180, 234)',
-                    pointBackgroundColor: 'rgb(71, 163, 211)',
-                    pointBorderColor: '#bd7777',
-                    data: iacData,
-                },
-                {
-                    label: 'Secrets',
-                    backgroundColor: 'rgba(151, 187, 205, 0.2)',
-                    borderColor: 'rgb(28, 197, 45)',
-                    pointBackgroundColor: 'rgb(102, 190, 107)',
-                    pointBorderColor: '#bd7777',
-                    data: secretsData,
-                },
-                {
-                    label: 'SCA',
-                    backgroundColor: 'rgba(151, 187, 205, 0.2)',
-                    borderColor: 'rgb(210, 124, 56)',
-                    pointBackgroundColor: 'rgb(128, 101, 56)',
-                    pointBorderColor: '#bd7777',
-                    data: scaData,
-                },
-                {
-                    label: 'GitLab',
-                    backgroundColor: 'rgba(255, 165, 0, 0.2)',
-                    borderColor: 'rgb(255, 140, 0)',
-                    pointBackgroundColor: 'rgb(255, 165, 0)',
-                    pointBorderColor: '#ffa500',
-                    data: gitlabData,
-                },
-            ],
-        };
-    }
-    hasTrendData(): boolean {
-        return (this.assetStats?.days.length ?? 0) > 0;
-    }
-
-    getLastOpenedFindings(): number {
-        return this.assetStats?.open ?? 0;
-    }
-    getLastRemovedFinding(): number {
-        return this.assetStats?.fixed ?? 0;
-    }
-    getLastFixTime(): number {
-        return Math.round(this.assetStats?.mttrDays ?? 0);
-    }
-    getLastRevievedFinding(): number {
-        return this.assetStats?.suppressed ?? 0;
-    }
-
-    updateFilterGroup(event: any) {
-        const val = event.target.value.toLowerCase();
-        this.filtersNew['group'] = val;
-        this.applyFiltersNew();
-    }
-
-    updateFilterNameNew(event: any) {
-        const val = event.target.value.toLowerCase();
-        this.filtersNew['name'] = val;
-        this.applyFiltersNew();
-    }
-
-    updateFilterVersion(event: any) {
-        const val = event.target.value.toLowerCase();
-        this.filtersNew['version'] = val;
-        this.applyFiltersNew();
-    }
-
-    applyFiltersNew() {
-        this.filteredComponents = this.repoData?.components.filter(
-            (component: { groupid: string; name: string; version: string }) => {
-                return (
-                    (!this.filtersNew['group'] ||
-                        component.groupid?.toLowerCase().includes(this.filtersNew['group'])) &&
-                    (!this.filtersNew['name'] ||
-                        component.name?.toLowerCase().includes(this.filtersNew['name'])) &&
-                    (!this.filtersNew['version'] ||
-                        component.version?.toLowerCase().includes(this.filtersNew['version']))
-                );
-            }
-        );
-    }
 
     runScan() {
         this.repoService.runScan(+this.repoId).subscribe({
@@ -1145,32 +937,6 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     closeConfirmationModal() {
         this.confirmationModalVisible = false;
         this.confirmationText = '';
-    }
-
-    /**
-     * Clear all filters for components
-     */
-    clearComponentFilters(): void {
-        this.filtersNew = {
-            group: '',
-            name: '',
-            version: '',
-        };
-        this.applyFiltersNew();
-    }
-
-    /**
-     * Handle refresh data with visual feedback
-     */
-    refreshData(): void {
-        // Show loading feedback
-        this.toastStatus = 'info';
-        this.toastMessage = 'Refreshing statistics data...';
-        this.toggleToast();
-
-        // Reload relevant data
-        this.loadFindingStats();
-        this.loadSummary();
     }
 
     // ============ JIRA Integration ============

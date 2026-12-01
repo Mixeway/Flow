@@ -18,7 +18,7 @@
 
 <div class="repo-tabs-container">
     <c-card>
-        <c-tabs (activeItemKeyChange)="onRepoTabChange()">
+        <c-tabs [activeItemKey]="activeTab" (activeItemKeyChange)="onRepoTabChange($event)">
             <c-tabs-list variant="underline-border">
                 <button cTab [itemKey]="0">
                     <svg cIcon name="cil-bug" class="me-2"></svg>
@@ -26,7 +26,7 @@
                 </button>
                 <button cTab [itemKey]="1">
                     <svg cIcon name="cil-chart-line" class="me-2"></svg>
-                    Statistics & Trends
+                    Overview
                 </button>
                 <button cTab [itemKey]="2">
                     <svg cIcon name="cil-magnifying-glass" class="me-2"></svg>
@@ -38,7 +38,7 @@
                 </button>
                 <button cTab [itemKey]="4">
                     <svg cIcon name="cil-puzzle" class="me-2"></svg>
-                    Components
+                    Dependencies
                 </button>
             </c-tabs-list>
 
@@ -62,87 +62,8 @@
                 </c-tab-panel>
 
                 <c-tab-panel class="tab-content-panel" [itemKey]="1">
-                    <div class="statistics-container">
-                        <c-card class="trend-chart-card mb-4">
-                            <c-card-header class="d-flex justify-content-between align-items-center">
-                                <h5 class="mb-0">Vulnerability Trend - Default Branch</h5>
-                                <button cButton color="secondary" variant="ghost" size="sm" class="refresh-btn"
-                                        (click)="refreshData()" [cTooltip]="'Refresh data'" aria-label="Refresh data">
-                                    <svg cIcon name="cil-sync"></svg>
-                                </button>
-                            </c-card-header>
-                            <c-card-body>
-                                <c-chart *ngIf="hasTrendData()" type="line" [data]="chartLineData"
-                                         [options]="options2"></c-chart>
-                                <div *ngIf="!hasTrendData()" class="empty-state">
-                                    <svg cIcon name="cil-chart-line" width="40" height="40"></svg>
-                                    <h5>No trend data yet</h5>
-                                    <p>Trends appear once this repository has been scanned more than once.</p>
-                                </div>
-                            </c-card-body>
-                        </c-card>
-
-                        <div class="stats-metrics-container">
-                            <c-row>
-                                <c-col [md]="6" [sm]="12" class="mb-4">
-                                    <div class="metric-card opened-findings">
-                                        <div class="metric-icon">
-                                            <svg cIcon name="cilChartLine" height="24"></svg>
-                                        </div>
-                                        <div class="metric-content">
-                                            <h6 class="metric-title">Opened Findings</h6>
-                                            <div class="metric-value">{{ getLastOpenedFindings() }}</div>
-                                            <div class="metric-caption">Since the previous scan</div>
-                                        </div>
-                                    </div>
-                                </c-col>
-
-                                <c-col [md]="6" [sm]="12" class="mb-4">
-                                    <div class="metric-card closed-findings">
-                                        <div class="metric-icon">
-                                            <svg cIcon name="cilInput" height="24"></svg>
-                                        </div>
-                                        <div class="metric-content">
-                                            <h6 class="metric-title">Closed Findings</h6>
-                                            <div class="metric-value">{{ getLastRemovedFinding() }}</div>
-                                            <div class="metric-caption">Since the previous scan</div>
-                                        </div>
-                                    </div>
-                                </c-col>
-
-                                <c-col [md]="6" [sm]="12" class="mb-4">
-                                    <div class="metric-card reviewed-findings">
-                                        <div class="metric-icon">
-                                            <svg cIcon name="cilBrush" height="24"></svg>
-                                        </div>
-                                        <div class="metric-content">
-                                            <h6 class="metric-title">Reviewed Findings</h6>
-                                            <div class="metric-value">{{ getLastRevievedFinding() }}</div>
-                                            <div class="metric-caption">Suppressed or triaged</div>
-                                        </div>
-                                    </div>
-                                </c-col>
-
-                                <c-col [md]="6" [sm]="12" class="mb-4">
-                                    <div class="metric-card fix-time">
-                                        <div class="metric-icon">
-                                            <svg cIcon name="cilClock" height="24"></svg>
-                                        </div>
-                                        <div class="metric-content">
-                                            <h6 class="metric-title">Time to Fix</h6>
-                                            <div class="metric-value">
-                                                <ng-container *ngIf="getLastFixTime() > 0; else noFixTime">
-                                                    {{ getLastFixTime() }}<span class="metric-unit">days</span>
-                                                </ng-container>
-                                                <ng-template #noFixTime>&mdash;</ng-template>
-                                            </div>
-                                            <div class="metric-caption">Average across fixed findings</div>
-                                        </div>
-                                    </div>
-                                </c-col>
-                            </c-row>
-                        </div>
-                    </div>
+                    <app-repository-overview *ngIf="repoId && visitedTabs.has(1)" [repoId]="+repoId"
+                                             [refresh]="findingsVersion"></app-repository-overview>
                 </c-tab-panel>
 
                 <c-tab-panel class="tab-content-panel" [itemKey]="2">
@@ -339,7 +260,12 @@
                 </c-tab-panel>
 
                 <c-tab-panel class="tab-content-panel" [itemKey]="3">
-                    <c-accordion>
+                    <div class="empty-state" *ngIf="!grouppedDataTypes?.length">
+                        <svg cIcon name="cil-share-alt" width="40" height="40"></svg>
+                        <h5>No personal or sensitive data found</h5>
+                        <p>The code scan lists here the kinds of data the application handles, such as personal or payment data, and where.</p>
+                    </div>
+                    <c-accordion *ngIf="grouppedDataTypes?.length">
                         <ng-container *ngFor="let group of grouppedDataTypes; let i = index">
                             <c-accordion-item [visible]="isAccordionVisible[i]">
                                 <ng-template cTemplateId="accordionHeaderTemplate">
@@ -377,140 +303,9 @@
                 </c-tab-panel>
 
                 <c-tab-panel class="tab-content-panel" [itemKey]="4">
-                    <c-card class="components-card">
-                        <c-card-header>
-                            <h5 class="mb-0">Detected Dependencies</h5>
-                            <p class="text-muted mb-0">Open-source components identified in the codebase</p>
-                        </c-card-header>
-                        <c-card-body>
-                            <div class="components-controls mb-4">
-                                <div class="components-filter">
-                                    <div class="row g-3">
-                                        <div class="col-md-4">
-                                            <div class="filter-group">
-                                                <label class="filter-label">Group</label>
-                                                <div class="input-group">
-                          <span class="input-group-text">
-                            <svg cIcon name="cil-filter" class="filter-icon"></svg>
-                          </span>
-                                                    <input
-                                                            type="text"
-                                                            class="form-control"
-                                                            placeholder="Filter by group"
-                                                            (input)="updateFilterGroup($event)"
-                                                    />
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="col-md-4">
-                                            <div class="filter-group">
-                                                <label class="filter-label">Name</label>
-                                                <div class="input-group">
-                          <span class="input-group-text">
-                            <svg cIcon name="cil-filter" class="filter-icon"></svg>
-                          </span>
-                                                    <input
-                                                            type="text"
-                                                            class="form-control"
-                                                            placeholder="Filter by name"
-                                                            (input)="updateFilterNameNew($event)"
-                                                    />
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="col-md-4">
-                                            <div class="filter-group">
-                                                <label class="filter-label">Version</label>
-                                                <div class="input-group">
-                          <span class="input-group-text">
-                            <svg cIcon name="cil-filter" class="filter-icon"></svg>
-                          </span>
-                                                    <input
-                                                            type="text"
-                                                            class="form-control"
-                                                            placeholder="Filter by version"
-                                                            (input)="updateFilterVersion($event)"
-                                                    />
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="components-pagination mt-3 d-flex justify-content-between align-items-center">
-                                    <div class="components-count" *ngIf="filteredComponents.length > 0">
-                                        <span class="components-count-text">{{ filteredComponents.length }} components</span>
-                                    </div>
-
-                                    <div class="components-page-size d-flex align-items-center">
-                                        <label class="page-size-label me-2">Show</label>
-                                        <select class="form-select page-size-select" [(ngModel)]="componentsLimit">
-                                            <option [ngValue]="10">10</option>
-                                            <option [ngValue]="20">20</option>
-                                            <option [ngValue]="50">50</option>
-                                            <option [ngValue]="100">100</option>
-                                            <option [ngValue]="200">200</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="components-table">
-                                <ngx-datatable
-                                        class="bootstrap components-datatable"
-                                        [rows]="filteredComponents"
-                                        [columnMode]="'force'"
-                                        [footerHeight]="50"
-                                        [headerHeight]="50"
-                                        [rowHeight]="'auto'"
-                                        [limit]="componentsLimit"
-                                >
-                                    <ngx-datatable-column name="Group" prop="groupid">
-                                        <ng-template
-                                                ngx-datatable-cell-template
-                                                let-row="row"
-                                        >
-                                            <div class="group-cell" [cTooltip]="row?.groupid">
-                                                {{ row?.groupid }}
-                                            </div>
-                                        </ng-template>
-                                    </ngx-datatable-column>
-
-                                    <ngx-datatable-column name="Name" prop="name">
-                                        <ng-template
-                                                ngx-datatable-cell-template
-                                                let-row="row"
-                                        >
-                                            <div class="name-cell">
-                                                <strong>{{ row?.name }}</strong>
-                                            </div>
-                                        </ng-template>
-                                    </ngx-datatable-column>
-
-                                    <ngx-datatable-column name="Version" prop="version" [width]="120">
-                                        <ng-template
-                                                ngx-datatable-cell-template
-                                                let-row="row"
-                                        >
-                                            <div class="version-cell">
-                                                <code class="version-tag">{{ row?.version }}</code>
-                                            </div>
-                                        </ng-template>
-                                    </ngx-datatable-column>
-                                </ngx-datatable>
-
-                                <div *ngIf="filteredComponents.length === 0" class="empty-state">
-                                    <svg cIcon name="cil-puzzle" width="48" height="48"></svg>
-                                    <h5>No components found</h5>
-                                    <p>No components match your filter criteria.</p>
-                                    <button cButton color="primary" (click)="clearComponentFilters()">Clear filters
-                                    </button>
-                                </div>
-                            </div>
-                        </c-card-body>
-                    </c-card>
+                    <app-repository-dependencies *ngIf="repoId && visitedTabs.has(4)" [repoId]="+repoId"
+                                                 [components]="repoData?.components ?? []" [refresh]="findingsVersion"
+                                                 (showFindings)="onShowComponentFindings($event)"></app-repository-dependencies>
                 </c-tab-panel>
 
             </c-tabs-content>

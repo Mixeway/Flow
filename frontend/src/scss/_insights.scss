@@ -1640,3 +1640,88 @@
     }
   }
 }
+
+// ─── Repository page: overview and dependencies tabs ───────────
+.insights-ui.repo-overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stats-gap);
+
+  .repo-overview-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+
+    .kpi-strip-link {
+      margin-left: auto;
+    }
+  }
+
+  .stat-grid.five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .sla-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .sla-row {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .sla-row-counts {
+    white-space: nowrap;
+    color: var(--cui-secondary-color);
+  }
+
+  .sla-legend {
+    margin-top: 0.25rem;
+  }
+
+  .shift-left-headline {
+    margin: 0 0 0.75rem;
+    font-size: 0.95rem;
+
+    strong {
+      font-size: 1.5rem;
+      margin-right: 0.25rem;
+    }
+  }
+}
+
+@media (max-width: 1200px) {
+  .insights-ui.repo-overview .stat-grid.five {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .insights-ui.repo-overview .stat-grid.five {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.insights-ui.repo-dependencies {
+  .exploit-flag.inline {
+    display: inline;
+  }
+
+  .link-button.small {
+    font-size: 0.8rem;
+    color: var(--cui-primary);
+  }
+
+  .findings-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 0.25rem;
+  }
+}
