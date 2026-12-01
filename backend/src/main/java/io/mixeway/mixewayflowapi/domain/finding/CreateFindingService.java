@@ -537,13 +537,19 @@ public class CreateFindingService {
     }
 
     private Finding.Severity mapSeverity(String severity) {
+        if (severity == null) {
+            return Finding.Severity.INFO;
+        }
         return switch (severity.toUpperCase()) {
             case "CRITICAL" -> Finding.Severity.CRITICAL;
             case "HIGH" -> Finding.Severity.HIGH;
             case "MEDIUM" -> Finding.Severity.MEDIUM;
             case "LOW" -> Finding.Severity.LOW;
-            case "INFO" -> Finding.Severity.INFO;
-            default -> throw new IllegalArgumentException("Unknown severity: " + severity);
+            case "INFO", "UNKNOWN", "NEGLIGIBLE" -> Finding.Severity.INFO;
+            default -> {
+                log.warn("[CreateFindingService] Unrecognized severity '{}', recording finding as INFO", severity);
+                yield Finding.Severity.INFO;
+            }
         };
     }
 

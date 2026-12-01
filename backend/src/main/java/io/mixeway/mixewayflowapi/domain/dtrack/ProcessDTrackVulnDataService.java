@@ -83,6 +83,9 @@ public class ProcessDTrackVulnDataService {
     }
 
     private Finding.Severity mapSeverity(String severity) {
+        if (severity == null) {
+            return Finding.Severity.INFO;
+        }
         return switch (severity.toUpperCase()) {
             case "CRITICAL" -> Finding.Severity.CRITICAL;
             case "HIGH" -> Finding.Severity.HIGH;

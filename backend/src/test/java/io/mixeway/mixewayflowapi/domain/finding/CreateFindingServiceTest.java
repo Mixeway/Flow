@@ -11,6 +11,7 @@ import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
 import io.mixeway.mixewayflowapi.domain.coderepo.FindCodeRepoService;
 import io.mixeway.mixewayflowapi.integrations.scanner.iac.dto.KicsReport;
+import io.mixeway.mixewayflowapi.integrations.scanner.sca.dto.GrypeReport;
 import io.mixeway.mixewayflowapi.integrations.scanner.sast.dto.BearerScanSecurity;
 import io.mixeway.mixewayflowapi.integrations.scanner.sast.dto.CodeLocation;
 import io.mixeway.mixewayflowapi.integrations.scanner.sast.dto.Column;
@@ -88,6 +89,38 @@ class CreateFindingServiceTest {
 
         List<Finding> findings = createFindingService.mapBearerScanToFindings(generateDummyReport(),codeRepo, codeRepo.getDefaultBranch());
         assertTrue(findings.size() > 10);
+    }
+
+    @Test
+    @Transactional
+    void mapGrypeReportToFindingsAcceptsCvesWithoutSeverity() {
+        CodeRepo codeRepo = findCodeRepoService.findByRemoteId(14493750L);
+        GrypeReport report = new GrypeReport();
+        report.setMatches(List.of(
+                grypeMatch("CVE-2099-0001", "Unknown"),
+                grypeMatch("CVE-2099-0002", "Negligible"),
+                grypeMatch("CVE-2099-0003", null),
+                grypeMatch("CVE-2099-0004", "High")));
+
+        List<Finding> findings = createFindingService.mapGrypeReportToFindings(report, codeRepo, codeRepo.getDefaultBranch());
+
+        assertEquals(List.of(Finding.Severity.INFO, Finding.Severity.INFO, Finding.Severity.INFO, Finding.Severity.HIGH),
+                findings.stream().map(Finding::getSeverity).toList());
+    }
+
+    private static GrypeReport.Match grypeMatch(String cve, String severity) {
+        GrypeReport.Vulnerability vulnerability = new GrypeReport.Vulnerability();
+        vulnerability.setId(cve);
+        vulnerability.setSeverity(severity);
+        vulnerability.setDescription("Description of " + cve);
+        GrypeReport.Artifact artifact = new GrypeReport.Artifact();
+        artifact.setName("lib-" + cve);
+        artifact.setType("java-archive");
+        artifact.setVersion("1.0.0");
+        GrypeReport.Match match = new GrypeReport.Match();
+        match.setVulnerability(vulnerability);
+        match.setArtifact(artifact);
+        return match;
     }
 
     private static BearerScanSecurity generateDummyReport() {

@@ -45,6 +45,23 @@ class ProcessDTrackVulnDataServiceTest {
 
     @Test
     @Transactional
+    void processVulnerabilitiesWithoutSeverity() {
+        CodeRepo codeRepo = findCodeRepoService.findByRemoteId(14493750L);
+        List<DTrackGetVulnResponseDto> data = generateDummyData();
+        data.forEach(dto -> {
+            dto.setVulnId(dto.getVulnId() + "-NOSEV");
+            dto.setSeverity(null);
+        });
+        int before = findingRepository.findByCodeRepoAndCodeRepoBranch(codeRepo, codeRepo.getDefaultBranch()).size();
+
+        processDTrackVulnDataService.processVulnerabilities(data, codeRepo, codeRepo.getDefaultBranch());
+
+        int after = findingRepository.findByCodeRepoAndCodeRepoBranch(codeRepo, codeRepo.getDefaultBranch()).size();
+        assertTrue(after > before);
+    }
+
+    @Test
+    @Transactional
     void processComponents() {
         CodeRepo codeRepo = findCodeRepoService.findByRemoteId(14493750L);
         List<DTrackGetVulnResponseDto> dTrackGetVulnResponseDtos = generateDummyData();
