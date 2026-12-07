@@ -34,10 +34,12 @@ import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretsSer
 import io.mixeway.mixewayflowapi.integrations.scanner.zap.service.ZAPService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.BodyInserters;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 
 import java.io.File;
@@ -84,14 +86,47 @@ public class ScanManagerService {
 
     private final AtomicInteger zapScansRunning = new AtomicInteger(0);
 
-    private final int maxConcurrentScans = 10; // Maximum number of concurrent scans
-    private final Semaphore semaphore = new Semaphore(maxConcurrentScans); // Limit concurrent scans
+    /**
+     * Number of worker threads for the per-repository scan orchestrators ({@link #executorService}),
+     * for the individual scanner tasks ({@link #scanExecutorService}), and the hard per-scanner /
+     * per-orchestrator timeouts. All overridable via properties / environment so they can be tuned
+     * without rebuilding the image (e.g. SCAN_EXECUTOR_THREADS, SCAN_TASK_THREADS,
+     * SCAN_TIMEOUT_MINUTES in docker-compose).
+     *
+     * IMPORTANT: one repository scan consumes several scanExecutorService threads at once
+     * (SAST + SCA + IaC + Secrets + ZAP). Keep scan.task-executor.threads comfortably larger than
+     * scan.executor.threads * (scanners per repo) or the two pools starve each other.
+     */
+    @Value("${scan.executor.threads:10}")
+    private int executorThreads;
+    @Value("${scan.task-executor.threads:30}")
+    private int scanExecutorThreads;
+    @Value("${scan.max-concurrent:10}")
+    private int maxConcurrentScans;
+    /** Hard cap on how long a single scanner process may run before its task is abandoned. */
+    @Value("${scan.timeout-minutes:30}")
+    private int scanTimeoutMinutes;
+    /** Overall per-repository scan deadline (cancels all scanner futures). Must exceed scan.timeout-minutes. */
+    @Value("${scan.overall-timeout-minutes:120}")
+    private int scanOverallTimeoutMinutes;
+
+    private Semaphore semaphore; // Limit concurrent scans (initialized in @PostConstruct)
     //private final ConcurrentHashMap<Long, Lock> repoLocks = new ConcurrentHashMap<>(); // Ensure no parallel scans for the same repo
     private final ConcurrentHashMap<Long, Object> repoLocks = new ConcurrentHashMap<>();
 
-    private final ExecutorService executorService = Executors.newFixedThreadPool(10);
-    private final ExecutorService scanExecutorService = Executors.newFixedThreadPool(10);
+    private ExecutorService executorService;
+    private ExecutorService scanExecutorService;
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
+
+    /** Builds the configurable thread pools once properties have been injected. */
+    @PostConstruct
+    void initScanPools() {
+        this.semaphore = new Semaphore(maxConcurrentScans);
+        this.executorService = Executors.newFixedThreadPool(executorThreads);
+        this.scanExecutorService = Executors.newFixedThreadPool(scanExecutorThreads);
+        log.info("[ScanManagerService] Scan pools initialized: executorThreads={}, taskThreads={}, maxConcurrent={}, scanTimeoutMin={}, overallTimeoutMin={}",
+                executorThreads, scanExecutorThreads, maxConcurrentScans, scanTimeoutMinutes, scanOverallTimeoutMinutes);
+    }
     /** One SAST LLM analysis at a time; further requests wait in this queue. */
     private final ThreadPoolExecutor sastLlmExecutor = singleAnalysisExecutor("sast-llm-analysis");
     /** One Secrets LLM analysis at a time; further requests wait in this queue. */
@@ -240,17 +275,22 @@ public class ScanManagerService {
                             future.cancel(true);
                         }
                         log.error("[ScanManagerService] Scan timed out for repo {}.", codeRepo.getName());
-                    }, 2, TimeUnit.HOURS);
+                    }, scanOverallTimeoutMinutes, TimeUnit.MINUTES);
 
-                    // Wait for all scans to complete
+                    // Wait for all scans to complete, bounded so a hung scanner can never block
+                    // this orchestrator thread (and thus the executor pool) indefinitely.
                     for (Future<Void> future : scanFutures) {
                         try {
-                            future.get(); // Wait for scan to complete
+                            future.get(scanOverallTimeoutMinutes, TimeUnit.MINUTES); // Wait for scan to complete
                         } catch (CancellationException ce) {
                             log.warn("[ScanManagerService] Scan task was cancelled.");
                         } catch (InterruptedException ie) {
                             log.warn("[ScanManagerService] Scan task was interrupted.");
                             Thread.currentThread().interrupt();
+                        } catch (TimeoutException te) {
+                            log.error("[ScanManagerService] Scan task exceeded {} min for repo {}; abandoning it.",
+                                    scanOverallTimeoutMinutes, codeRepo.getName());
+                            future.cancel(true);
                         } catch (ExecutionException ee) {
                             log.error("[ScanManagerService] Exception during scan task: {}", ee.getMessage(), ee);
                         }
@@ -398,17 +438,22 @@ public class ScanManagerService {
                             future.cancel(true);
                         }
                         log.error("[ScanManagerService] Scan timed out for repo {}.", codeRepo.getName());
-                    }, 2, TimeUnit.HOURS);
+                    }, scanOverallTimeoutMinutes, TimeUnit.MINUTES);
 
-                    // Wait for all scans to complete
+                    // Wait for all scans to complete, bounded so a hung scanner can never block
+                    // this orchestrator thread (and thus the executor pool) indefinitely.
                     for (Future<Void> future : scanFutures) {
                         try {
-                            future.get(); // Wait for scan to complete
+                            future.get(scanOverallTimeoutMinutes, TimeUnit.MINUTES); // Wait for scan to complete
                         } catch (CancellationException ce) {
                             log.warn("[ScanManagerService] Scan task was cancelled.");
                         } catch (InterruptedException ie) {
                             log.warn("[ScanManagerService] Scan task was interrupted.");
                             Thread.currentThread().interrupt();
+                        } catch (TimeoutException te) {
+                            log.error("[ScanManagerService] Scan task exceeded {} min for repo {}; abandoning it.",
+                                    scanOverallTimeoutMinutes, codeRepo.getName());
+                            future.cancel(true);
                         } catch (ExecutionException ee) {
                             log.error("[ScanManagerService] Exception during scan task: {}", ee.getMessage(), ee);
                         }

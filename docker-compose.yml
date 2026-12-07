@@ -26,6 +26,14 @@ services:
       # Only when the provider's CA is not in the JVM cacerts:
       # LLM_MTLS_TRUST_STORE: file:/etc/pki/llm-ca.p12
       # LLM_MTLS_TRUST_STORE_PASSWORD: your_ca_p12_password
+      # --- Scan orchestration tuning (defaults shown; override to tune without rebuilding) ---
+      # SCAN_EXECUTOR_THREADS: "10"             # per-repository scan orchestrator threads
+      # SCAN_TASK_THREADS: "30"                 # scanner-task threads; keep >= EXECUTOR_THREADS * 6
+      # SCAN_MAX_CONCURRENT: "10"               # soft cap on concurrent scans
+      # SCAN_TIMEOUT_MINUTES: "30"              # hard timeout per scanner process
+      # SCAN_OVERALL_TIMEOUT_MINUTES: "120"     # per-repository scan deadline (> SCAN_TIMEOUT_MINUTES)
+      # SCAN_CDXGEN_MVN_TIMEOUT_MINUTES: "5"
+      # SCAN_CDXGEN_PIPREQS_TIMEOUT_MINUTES: "10"
     volumes:
       - pki_data:/etc/pki
       - dependency_track_data:/root/.dependency-track
