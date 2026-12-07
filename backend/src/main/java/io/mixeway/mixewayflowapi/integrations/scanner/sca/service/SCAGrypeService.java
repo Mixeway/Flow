@@ -58,6 +58,10 @@ public class SCAGrypeService {
     @Value("${proxy.port:#{null}}")
     private Integer proxyPort;
 
+    /** Hard timeout (minutes) for a single grype process; overridable via SCAN_TIMEOUT_MINUTES. */
+    @Value("${scan.timeout-minutes:30}")
+    private int scanTimeoutMinutes;
+
     private File findSbom(String dir) {
         File directory = new File(dir);
 
@@ -136,9 +140,9 @@ public class SCAGrypeService {
             });
 
             // Wait for the process to finish with a timeout
-            boolean finished = process.waitFor(30, TimeUnit.MINUTES);
+            boolean finished = process.waitFor(scanTimeoutMinutes, TimeUnit.MINUTES);
             if (!finished) {
-                log.warn("[GrypeService] Grype scan did not finish within 30 minutes. Terminating process.");
+                log.warn("[GrypeService] Grype scan did not finish within {} minutes. Terminating process.", scanTimeoutMinutes);
             } else {
                 exitCode = process.exitValue();
             }

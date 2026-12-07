@@ -76,6 +76,18 @@ public class CdxGenService {
     @Value("${proxy.port:#{null}}")
     private Integer proxyPort;
 
+    /** Hard timeout (minutes) for the cdxgen SBOM generation; overridable via SCAN_TIMEOUT_MINUTES. */
+    @Value("${scan.timeout-minutes:30}")
+    private int scanTimeoutMinutes;
+
+    /** Timeout (minutes) for installing local parent POMs via mvn. */
+    @Value("${scan.cdxgen.mvn-timeout-minutes:5}")
+    private int mvnTimeoutMinutes;
+
+    /** Timeout (minutes) for the pipreqs run. */
+    @Value("${scan.cdxgen.pipreqs-timeout-minutes:10}")
+    private int pipreqsTimeoutMinutes;
+
     /**
      * Generates the SBOM (Software Bill of Materials) file using the cdxgen tool.
      *
@@ -164,9 +176,9 @@ public class CdxGenService {
                 }
             });
 
-            boolean finished = process.waitFor(30, TimeUnit.MINUTES);
+            boolean finished = process.waitFor(scanTimeoutMinutes, TimeUnit.MINUTES);
             if (!finished) {
-                log.warn("[CdxGen] SBOM generation did not finish within 30 minutes. Terminating process.");
+                log.warn("[CdxGen] SBOM generation did not finish within {} minutes. Terminating process.", scanTimeoutMinutes);
             } else {
                 int exitCode = process.exitValue();
                 if (exitCode != 0) {
@@ -250,7 +262,7 @@ public class CdxGenService {
             Process process = null;
             try {
                 process = ScannerProcesses.start(pb);
-                if (!process.waitFor(5, TimeUnit.MINUTES)) {
+                if (!process.waitFor(mvnTimeoutMinutes, TimeUnit.MINUTES)) {
                     log.warn("[CdxGen] Installing parent POM {} timed out", pom);
                 } else if (process.exitValue() != 0) {
                     log.warn("[CdxGen] Installing parent POM {} failed with exit code {}", pom, process.exitValue());
@@ -348,9 +360,9 @@ public class CdxGenService {
         pbPipreqs.redirectError(ProcessBuilder.Redirect.INHERIT);
         Process pPipreqs = pbPipreqs.start();
 
-        boolean finished = pPipreqs.waitFor(10, TimeUnit.MINUTES);
+        boolean finished = pPipreqs.waitFor(pipreqsTimeoutMinutes, TimeUnit.MINUTES);
         if (!finished) {
-            log.debug("[CdxGen] 'pipreqs' did not finish within 10 minutes. Terminating process.");
+            log.debug("[CdxGen] 'pipreqs' did not finish within {} minutes. Terminating process.", pipreqsTimeoutMinutes);
             pPipreqs.destroyForcibly();
         } else {
             int exitCode = pPipreqs.exitValue();

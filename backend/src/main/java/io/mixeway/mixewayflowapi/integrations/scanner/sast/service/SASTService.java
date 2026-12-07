@@ -53,6 +53,10 @@ public class SASTService {
     @Value("${bearer.queries.dir}")
     private String bearerRulesDir;
 
+    /** Hard timeout (minutes) for a single bearer process; overridable via SCAN_TIMEOUT_MINUTES. */
+    @Value("${scan.timeout-minutes:30}")
+    private int scanTimeoutMinutes;
+
     /**
      * Runs the Bearer SAST scan on the specified code repository and branch, processes the results,
      * and saves any findings or data types identified in the scan.
@@ -339,9 +343,9 @@ public class SASTService {
             });
 
             // Wait for the process to finish with a timeout
-            boolean finished = process.waitFor(30, TimeUnit.MINUTES);
+            boolean finished = process.waitFor(scanTimeoutMinutes, TimeUnit.MINUTES);
             if (!finished) {
-                log.warn("[SASTService] Process did not finish within 30 minutes. Terminating process.");
+                log.warn("[SASTService] Process did not finish within {} minutes. Terminating process.", scanTimeoutMinutes);
             } else {
                 exitCode = process.exitValue();
             }

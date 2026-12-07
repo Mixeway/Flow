@@ -40,6 +40,10 @@ public class IaCService {
     @Value("${kics.queries.dir}")
     private String kicsQueriesDir;
 
+    /** Hard timeout (minutes) for a single kics process; overridable via SCAN_TIMEOUT_MINUTES. */
+    @Value("${scan.timeout-minutes:30}")
+    private int scanTimeoutMinutes;
+
     /**
      * Runs the KICS scan on the specified code repository and branch, processes the results, and saves any findings.
      *
@@ -91,9 +95,9 @@ public class IaCService {
             });
 
             // Wait for the process to finish with a timeout
-            boolean finished = process.waitFor(30, TimeUnit.MINUTES);
+            boolean finished = process.waitFor(scanTimeoutMinutes, TimeUnit.MINUTES);
             if (!finished) {
-                log.warn("[KicsService] KICS scan did not finish within 30 minutes. Terminating process.");
+                log.warn("[KicsService] KICS scan did not finish within {} minutes. Terminating process.", scanTimeoutMinutes);
             }
         } finally {
             ScannerProcesses.killTree(process);

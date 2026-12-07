@@ -7,8 +7,10 @@ import io.mixeway.mixewayflowapi.db.entity.CodeRepoBranch;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
 import io.mixeway.mixewayflowapi.domain.finding.CreateFindingService;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.Secret;
+import io.mixeway.mixewayflowapi.utils.ScannerProcesses;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
@@ -18,6 +20,7 @@ import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -31,6 +34,10 @@ public class SecretsService {
 
     private final ObjectMapper objectMapper;
     private final CreateFindingService createFindingService;
+
+    /** Hard timeout (minutes) for the gitleaks / filtering processes; overridable via SCAN_TIMEOUT_MINUTES. */
+    @Value("${scan.timeout-minutes:30}")
+    private int scanTimeoutMinutes;
 
     /**
      * Runs the GitLeaks secret scanning tool on the specified code repository and branch, processes the scan results,
@@ -53,14 +60,20 @@ public class SecretsService {
         ProcessBuilder pythonPb = new ProcessBuilder("python3", scriptPath, secretsJsonPath);
         pythonPb.directory(new File(repoDir));
         pythonPb.redirectErrorStream(true);
-        Process process = pythonPb.start();
-        BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
+        Process process = ScannerProcesses.start(pythonPb);
         StringBuilder output = new StringBuilder();
-        String line;
-        while ((line = reader.readLine()) != null) {
-            output.append(line);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                output.append(line);
+            }
+            if (!process.waitFor(scanTimeoutMinutes, TimeUnit.MINUTES)) {
+                log.warn("[GitLeaks SecretScan] Secret filtering did not finish within {} minutes. Terminating process [for: {}].",
+                        scanTimeoutMinutes, repoDir);
+            }
+        } finally {
+            ScannerProcesses.killTree(process);
         }
-        process.waitFor();
 
         String secretFilteringResult = output.toString();
         String result = secretFilteringResult.replaceAll("[\\[\\]\\s]", "");
@@ -98,7 +111,13 @@ public class SecretsService {
      * @throws InterruptedException If the process is interrupted while waiting for completion.
      */
     private void executeCommand(ProcessBuilder pb) throws IOException, InterruptedException {
-        Process process = pb.start();
-        int exitCode = process.waitFor();
+        Process process = ScannerProcesses.start(pb);
+        try {
+            if (!process.waitFor(scanTimeoutMinutes, TimeUnit.MINUTES)) {
+                log.warn("[GitLeaks SecretScan] gitleaks did not finish within {} minutes. Terminating process.", scanTimeoutMinutes);
+            }
+        } finally {
+            ScannerProcesses.killTree(process);
+        }
     }
 }
