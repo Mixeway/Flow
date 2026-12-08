@@ -138,6 +138,8 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
     // For Wiz Configuration
     isWizEnabled: boolean = false;
     wizConfigForm: any;
+
+    isGithubAdvancedSecurityEnabled: boolean = false;
     // Organization management
     organizations: any[] = [];
     availableUsers: any[] = [];
@@ -284,6 +286,21 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
         }
     }
 
+    configGithubAdvancedSecurity() {
+        this.settingsService.changeGithubAdvancedSecurity({enabled: this.isGithubAdvancedSecurityEnabled}).subscribe({
+            next: () => {
+                this.toastStatus = "success";
+                this.toastMessage = "Successfully changed GitHub Advanced Security Settings";
+                this.toggleToast();
+            },
+            error: () => {
+                this.toastStatus = "danger";
+                this.toastMessage = "Problem changing configuration for GitHub Advanced Security.";
+                this.toggleToast();
+            }
+        });
+    }
+
     changeEmbededDT(){
         this.isEmbededDTChecked = true;
         this.scaConfigForm.patchValue({scaTypeEmbedded: true})
@@ -384,6 +401,7 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
                 this.wizConfigForm.patchValue({clientId: this.settings.wizClientId});
                 this.wizConfigForm.patchValue({secret: "************"});
                 this.isWizEnabled = this.settings.enableWiz;
+                this.isGithubAdvancedSecurityEnabled = this.settings.enableGithubAdvancedSecurity;
 
                 this.geminiApiKey = this.settings.geminiApiKey || '';
                 this.applyLlmSources(this.settings.llmSources);

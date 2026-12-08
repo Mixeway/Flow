@@ -82,6 +82,13 @@ public class Settings {
     @Column(name = "wiz_client_id")
     private String wizClientId;
 
+    /**
+     * Scans of GitHub repositories also import their code scanning, secret scanning and Dependabot alerts
+     * as SAST, SECRETS and SCA findings, read with the repository's own access token.
+     */
+    @Column(name = "enable_github_advanced_security", nullable = false)
+    private boolean enableGithubAdvancedSecurity = false;
+
     @Column(name = "gemini_api_key")
     @Setter
     private String geminiApiKey;
@@ -450,6 +457,10 @@ public class Settings {
         this.enableWiz = false;
         this.wizClientId = null;
         this.wizSecret = null;
+    }
+
+    public void configGithubAdvancedSecurity(boolean enabled) {
+        this.enableGithubAdvancedSecurity = enabled;
     }
 
     // Enable Authentication Login

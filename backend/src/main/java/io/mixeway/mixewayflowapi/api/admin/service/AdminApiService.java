@@ -36,6 +36,10 @@ public class AdminApiService {
     public void wizConfig(ConfigWizRequestDto configWizRequestDto) throws SettingsException {
         updateSettingsService.changeSettingsWizConfig(configWizRequestDto);
     }
+
+    public void githubAdvancedSecurityConfig(ConfigGithubAdvancedSecurityRequestDto configDto) {
+        updateSettingsService.changeSettingsGithubAdvancedSecurityConfig(configDto);
+    }
     public AdditionalScannerConfigDto getAdditionalScannerConfig() {
         return findSettingsService.getAdditionalScannerConfig();
     }

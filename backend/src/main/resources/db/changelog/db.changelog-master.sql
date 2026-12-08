@@ -1247,3 +1247,7 @@ UPDATE finding f
  WHERE v.id = f.vulnerability_id
    AND f.source = 'SECRETS' AND btrim(v.name) = ''
    AND named.name = 'Secret matched by rule ' || left(substring(f.explanation from ':([^:[:space:]]+):[0-9]+[[:space:]]*$'), 150);
+
+--changeset siewer:github-advanced-security
+-- Whether scans of GitHub repositories also import the repository's code scanning, secret scanning and Dependabot alerts.
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS enable_github_advanced_security BOOLEAN NOT NULL DEFAULT FALSE;

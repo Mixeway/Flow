@@ -1,5 +1,6 @@
 package io.mixeway.mixewayflowapi.domain.settings;
 
+import io.mixeway.mixewayflowapi.api.admin.dto.ConfigGithubAdvancedSecurityRequestDto;
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigScaRequestDto;
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigSmtpRequestDto;
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigWizRequestDto;
@@ -100,6 +101,14 @@ public class UpdateSettingsService {
             settingsRepository.save(settings);
             log.info("[Settings] Disabled Wiz Config");
         }
+    }
+
+    @Transactional
+    public void changeSettingsGithubAdvancedSecurityConfig(ConfigGithubAdvancedSecurityRequestDto configDto) {
+        Settings settings = findSettingsService.get();
+        settings.configGithubAdvancedSecurity(configDto.isEnabled());
+        settingsRepository.save(settings);
+        log.info("[Settings] {} GitHub Advanced Security integration", configDto.isEnabled() ? "Enabled" : "Disabled");
     }
 
     /**

@@ -179,6 +179,30 @@
                                 </form>
                             </div>
 
+                            <!-- Section: GitHub Advanced Security -->
+                            <div class="config-section p-4 mb-4 rounded shadow-sm">
+                                <h4 class="mb-3 section-title">GitHub Advanced Security</h4>
+                                <div class="ghas-options mb-4">
+                                    <c-form-check [switch]="true" class="mb-3">
+                                        <input
+                                                cFormCheckInput
+                                                id="githubAdvancedSecurityEnabled"
+                                                name="githubAdvancedSecurityEnabled"
+                                                type="checkbox"
+                                                [(ngModel)]="isGithubAdvancedSecurityEnabled"
+                                        />
+                                        <label cFormCheckLabel for="githubAdvancedSecurityEnabled" class="ms-2">Enable GitHub Advanced Security</label>
+                                    </c-form-check>
+                                    <p class="text-body-secondary small mb-0">
+                                        Scans of GitHub repositories also import their code scanning, secret scanning and Dependabot alerts
+                                        into SAST, Secrets and SCA findings, read with the repository's access token.
+                                    </p>
+                                </div>
+                                <button cButton color="primary" type="button" (click)="configGithubAdvancedSecurity()">
+                                    Save GitHub Advanced Security Configuration
+                                </button>
+                            </div>
+
                             <!-- Section 6: DAST -->
                             <div class="config-section p-4 mb-4 rounded shadow-sm">
                                 <h4 class="mb-3 section-title">Dynamic Application Security Testing (DAST)</h4>
