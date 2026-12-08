@@ -25,6 +25,9 @@ export class SettingsService {
     changeWiz(wizConfig: any): Observable<any> {
         return this.http.post<any>(`${this.loginUrl}/api/v1/admin/settings/wizconfig`, wizConfig, { withCredentials: true });
     }
+    changeGithubAdvancedSecurity(config: { enabled: boolean }): Observable<any> {
+        return this.http.post<any>(`${this.loginUrl}/api/v1/admin/settings/githubadvancedsecurityconfig`, config, { withCredentials: true });
+    }
     changeOtherConfig(changeOtherConfigRequest: OtherConfigRequestDTO): Observable<any> {
         return this.http.post<any>(`${this.loginUrl}/api/v1/admin/settings/other`, changeOtherConfigRequest, { withCredentials: true });
     }

@@ -98,6 +98,17 @@ public class AdminController {
         }
     }
     @PreAuthorize("hasAuthority('ADMIN')")
+    @PostMapping(value = "/api/v1/admin/settings/githubadvancedsecurityconfig")
+    public ResponseEntity<StatusDTO> changeGithubAdvancedSecurityConfig(@Valid @RequestBody ConfigGithubAdvancedSecurityRequestDto configDto) {
+        try {
+            adminApiService.githubAdvancedSecurityConfig(configDto);
+            return new ResponseEntity<>(new StatusDTO("ok"), HttpStatus.OK);
+        } catch (Exception e) {
+            log.error("[AdminSettings] Error changing GitHub Advanced Security config {}", e.getLocalizedMessage());
+            return new ResponseEntity<>(new StatusDTO("Not ok"), HttpStatus.BAD_REQUEST);
+        }
+    }
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping(value = "/api/v1/admin/settings/llmconfig")
     public ResponseEntity<StatusDTO> changeLlmConfig(@Valid @RequestBody List<LlmSourceConfigDto> llmSources) {
         try {

@@ -10,10 +10,12 @@ import lombok.Setter;
 @NoArgsConstructor
 public class AdditionalScannerConfigDto {
     private boolean wizEnabled;
+    private boolean githubAdvancedSecurityEnabled;
 
     public static AdditionalScannerConfigDto fromSettings(Settings settings) {
         AdditionalScannerConfigDto dto = new AdditionalScannerConfigDto();
         dto.setWizEnabled(settings.isEnableWiz());
+        dto.setGithubAdvancedSecurityEnabled(settings.isEnableGithubAdvancedSecurity());
         return dto;
     }
 }

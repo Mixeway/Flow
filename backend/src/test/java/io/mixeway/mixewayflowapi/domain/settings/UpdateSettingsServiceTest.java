@@ -1,5 +1,6 @@
 package io.mixeway.mixewayflowapi.domain.settings;
 
+import io.mixeway.mixewayflowapi.api.admin.dto.ConfigGithubAdvancedSecurityRequestDto;
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigScaRequestDto;
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigSmtpRequestDto;
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigWizRequestDto;
@@ -114,5 +115,20 @@ class UpdateSettingsServiceTest {
         assertThrows(SettingsException.class, () -> {
             updateSettingsService.changeSettingsWizConfig(configWizRequestDto);
         });
+    }
+
+    @Test
+    void changeSettingsGithubAdvancedSecurityConfig() {
+        ConfigGithubAdvancedSecurityRequestDto enableDto = new ConfigGithubAdvancedSecurityRequestDto();
+        enableDto.setEnabled(true);
+        updateSettingsService.changeSettingsGithubAdvancedSecurityConfig(enableDto);
+        assertTrue(findSettingsService.get().isEnableGithubAdvancedSecurity());
+        assertTrue(findSettingsService.getAdditionalScannerConfig().isGithubAdvancedSecurityEnabled());
+
+        ConfigGithubAdvancedSecurityRequestDto disableDto = new ConfigGithubAdvancedSecurityRequestDto();
+        disableDto.setEnabled(false);
+        updateSettingsService.changeSettingsGithubAdvancedSecurityConfig(disableDto);
+        assertFalse(findSettingsService.get().isEnableGithubAdvancedSecurity());
+        assertFalse(findSettingsService.getAdditionalScannerConfig().isGithubAdvancedSecurityEnabled());
     }
 }
