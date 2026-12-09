@@ -155,7 +155,7 @@ public class SecretScanningAlertService {
         List<SecretScanningOccurrence> missed = new ArrayList<>();
         List<String> added = new ArrayList<>();
         for (SecretScanningOccurrence place : places) {
-            String key = placeKey(place.location());
+            String key = place.placeKey();
             if (key == null || found.contains(key) || added.contains(key)) {
                 continue;
             }
@@ -165,7 +165,7 @@ public class SecretScanningAlertService {
         return missed;
     }
 
-    /** {@code commit:path:line} from a stored location, or from a Gitleaks fingerprint in the explanation. */
+    /** {@code commit:path:line} from the fingerprint in the explanation, or from a location that still carries the commit. */
     static String placeKey(Finding finding) {
         String fromFingerprint = placeKeyFromFingerprint(finding.getExplanation());
         if (fromFingerprint != null) {
