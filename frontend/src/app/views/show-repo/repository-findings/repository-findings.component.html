@@ -1,6 +1,6 @@
 <div class="insights-ui findings-list">
   <div class="findings-filters" role="group" aria-label="Filter findings">
-    <select class="filter-input branch-input" aria-label="Branch" [ngModel]="currentBranchId" (ngModelChange)="onBranchSelect($event)">
+    <select *ngIf="scope === 'repository'" class="filter-input branch-input" aria-label="Branch" [ngModel]="currentBranchId" (ngModelChange)="onBranchSelect($event)">
       <option *ngFor="let branch of branches" [ngValue]="branch.id">{{ branch.name }}{{ branch.isDefault ? ' (default)' : '' }}</option>
     </select>
     <input #searchBox type="search" class="filter-input findings-search" placeholder="Search name, file, CWE or ticket   /"
@@ -41,8 +41,10 @@
       <span class="segmented-control" role="group" aria-label="Group by">
         <button type="button" [class.active]="state.group === 'rule'" [attr.aria-pressed]="state.group === 'rule'"
                 title="One row per rule; for dependencies, one per package" (click)="update({ group: 'rule' })">Rule</button>
-        <button type="button" [class.active]="state.group === 'file'" [attr.aria-pressed]="state.group === 'file'"
+        <button type="button" *ngIf="scope !== 'cloud'" [class.active]="state.group === 'file'" [attr.aria-pressed]="state.group === 'file'"
                 title="One row per file; for dependencies, one per package" (click)="update({ group: 'file' })">File</button>
+        <button type="button" *ngIf="scope === 'cloud'" [class.active]="state.group === 'component'" [attr.aria-pressed]="state.group === 'component'"
+                title="One row per component: the vulnerable asset" (click)="update({ group: 'component' })">Component</button>
         <button type="button" [class.active]="state.group === 'none'" [attr.aria-pressed]="state.group === 'none'"
                 (click)="update({ group: 'none' })">None</button>
       </span>
@@ -60,7 +62,8 @@
 
   <div class="selection-bar" *ngIf="selected.size" role="region" aria-label="Selected findings">
     <span class="strong">{{ selected.size }} selected</span>
-    <button type="button" class="view-toggle" (click)="suppressSelected()" title="Suppress as false positive on every branch">
+    <button type="button" class="view-toggle" *ngIf="allowSuppress" (click)="suppressSelected()"
+            [title]="scope === 'repository' ? 'Suppress as false positive on every branch' : 'Suppress as false positive'">
       Suppress</button>
     <button type="button" class="view-toggle" *ngIf="jiraEnabled" (click)="ticketSelected()">Create JIRA tickets</button>
     <button type="button" class="view-toggle" (click)="export(true)">Export</button>
@@ -105,6 +108,7 @@
           </div>
           <div class="finding-meta muted small">
             <span class="source-tag">{{ sourceLabel(row.source) }}</span>
+            <span class="source-tag" *ngIf="scope !== 'repository' && row.representative.assetName">{{ row.representative.assetName }}</span>
             <a *ngIf="fileLink(row) as link; else plainLocation" class="location" [href]="link" target="_blank" rel="noopener"
                [title]="'Open ' + row.detail + ' in the repository'">{{ row.detail }} ↗</a>
             <ng-template #plainLocation><span class="location" [title]="row.detailTooltip">{{ row.detail }}</span></ng-template>
@@ -135,7 +139,7 @@
           <ng-container *ngIf="filtered; else nothingOpen">
             No finding matches these filters. <button type="button" class="link-button" (click)="clearFilters()">Clear filters</button>
           </ng-container>
-          <ng-template #nothingOpen>No open findings on this branch.</ng-template>
+          <ng-template #nothingOpen>{{ scope === 'repository' ? 'No open findings on this branch.' : 'No open findings.' }}</ng-template>
         </td>
       </tr>
       </tbody>

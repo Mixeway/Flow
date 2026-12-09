@@ -1,194 +1,102 @@
-<div class="dashboard-container">
-    <!-- Dashboard Header -->
-    <div class="dashboard-header">
-        <app-team-info
-                [teamData]="teamData"
-                [reposData]="reposData"
-                [cloudSubscriptionsData]="cloudSubscriptionsData"
-                [chartPieData]="chartPieData">
-        </app-team-info>
-    </div>
-
-    <!-- Vulnerability Summary -->
-    <div class="mt-4">
-        <app-team-vulnerability-summary [counts]="counts" [icons]="icons"></app-team-vulnerability-summary>
-    </div>
-
-    <!-- Main Tabs Container -->
-    <div class="team-tabs-container mt-4">
-        <c-card>
-            <c-tabs>
-                <c-tabs-list variant="underline-border">
-                    <button cTab [itemKey]="0">
-                        <svg cIcon name="cil-bug" class="me-2"></svg>
-                        Vulnerabilities
-                    </button>
-                    <button cTab [itemKey]="1">
-                        <svg cIcon name="cil-chart-line" class="me-2"></svg>
-                        Statistics &amp; Trends
-                    </button>
-                    <button cTab [itemKey]="2">
-                        <svg cIcon name="cil-magnifying-glass" class="me-2"></svg>
-                        Scan Info
-                    </button>
-                    <button cTab [itemKey]="3">
-                        <svg cIcon name="cil-bell" class="me-2"></svg>
-                        Notifications
-                    </button>
-                    <button cTab [itemKey]="4">
-                        <svg cIcon name="cil-info" class="me-2"></svg>
-                        Additional Info
-                    </button>
-                </c-tabs-list>
-
-                <c-tabs-content>
-                    <!-- Vulnerabilities Tab -->
-                    <c-tab-panel class="tab-content-panel" [itemKey]="0">
-                        <app-team-vulnerabilities-table
-                                [filteredVulns]="filteredVulns"
-                                [showRemoved]="showRemoved"
-                                [showSuppressed]="showSuppressed"
-                                [bulkActionMode]="bulkActionMode"
-                                [selectedFindings]="selectedFindings"
-                                [vulnerabilitiesLoading]="vulnerabilitiesLoading"
-                                [vulnerabilitiesLimit]="vulnerabilitiesLimit"
-                                [jiraEnabled]="jiraEnabled"
-                                [teamId]="teamIdForJira"
-                                (updateFilterNameEvent)="updateFilterName($event)"
-                                (updateFilterLocationEvent)="updateFilterLocation($event)"
-                                (updateFilterComponentEvent)="updateFilterComponent($event)"
-                                (updateFilterSourceEvent)="updateFilterSource($event)"
-                                (updateFilterStatusEvent)="updateFilterStatus($event)"
-                                (updateFilterSeverityEvent)="updateFilterSeverity($event)"
-                                (toggleShowRemovedEvent)="toggleShowRemoved($event)"
-                                (toggleShowSuppressedEvent)="toggleShowSuppressed($event)"
-                                (toggleBulkActionEvent)="toggleBulkAction()"
-                                (selectAllFindingsEvent)="selectAllFindings($event)"
-                                (onSelectFindingEvent)="onSelectFinding($event.id, $event.event)"
-                                (suppressSelectedFindingsEvent)="suppressSelectedFindings()"
-                                (vulnerabilitiesLimitChange)="vulnerabilitiesLimit = $event"
-                                (viewVulnerabilityDetailsEvent)="click($event)"
-                                (toggleShowNotableEvent)="toggleShowNotable($event)"
-                                (toggleShowUrgentEvent)="toggleShowUrgent($event)"
-                                (createJiraTicketEvent)="createJiraTicket($event)"
-                                (createJiraTicketsBulkEvent)="createJiraTicketsBulk($event)"
-                                (clearFiltersEvent)="clearVulnerabilityFilters()">
-                        </app-team-vulnerabilities-table>
-                    </c-tab-panel>
-
-                    <!-- Statistics and Trends Tab -->
-                    <c-tab-panel class="tab-content-panel" [itemKey]="1">
-                        <app-team-statistics-chart
-                                [chartLineData]="chartLineData"
-                                [options2]="options2"
-                                [openedFindings]="getLastOpenedFindings() == 0 ? 'None' : getLastOpenedFindings()"
-                                [removedFindings]="getLastRemovedFinding() == 0 ? 'None' : getLastRemovedFinding()"
-                                [reviewedFindings]="getLastRevievedFinding() == 0 ? 'None' : getLastRevievedFinding()"
-                                [fixTime]="getLastFixTime() == 0 ? 'Unknown' : getLastFixTime()"
-                                (refreshDataEvent)="refreshData()">
-                        </app-team-statistics-chart>
-                    </c-tab-panel>
-
-                    <!-- Scan Info Tab -->
-                    <c-tab-panel class="tab-content-panel" [itemKey]="2">
-                        <app-team-scan-info
-                                [scanInfoLoading]="scanInfoLoading"
-                                [allScanInfos]="allScanInfos"
-                                [scanInfoLimit]="scanInfoLimit">
-                        </app-team-scan-info>
-                    </c-tab-panel>
-
-                    <!-- Notifications Tab -->
-                    <c-tab-panel class="tab-content-panel" [itemKey]="3">
-                        <div class="notification-message">
-                            <svg cIcon name="cil-info" width="24" height="24"></svg>
-                            <div class="message-content">
-                                <h5>Coming Soon</h5>
-                                <p>This section will provide notification management for vulnerability alerts. You'll be able to configure notification preferences and view alert history.</p>
-                            </div>
-                        </div>
-                    </c-tab-panel>
-
-                    <!-- Additional Info Tab -->
-                    <c-tab-panel class="tab-content-panel" [itemKey]="4">
-                        <div class="notification-message">
-                            <svg cIcon name="cil-info" width="24" height="24"></svg>
-                            <div class="message-content">
-                                <h5>Coming Soon</h5>
-                                <p>This section will provide integration guidance for adding MixewayFlow to your CI/CD pipeline, including configuration examples and best practices.</p>
-                            </div>
-                        </div>
-                    </c-tab-panel>
-                </c-tabs-content>
-            </c-tabs>
-        </c-card>
-    </div>
-
-    <!-- Vulnerability Details Modal -->
-    <app-team-vulnerability-details
-            [detailsModal]="detailsModal"
-            [selectedRowId]="selectedRowId"
-            [singleVuln]="singleVuln"
-            [suppressReason]="suppressReason"
-            [suppressReasons]="suppressReasons"
-            [reposData]="reposData"
-            [isAddingComment]="isAddingComment"
-            [newComment]="newComment"
-            [vulns]="vulns"
-            (handleDetailsModalEvent)="handleDetailsModal($event)"
-            (closeModalEvent)="closeModal()"
-            (suppressFindingEvent)="suppressFinding()"
-            (reactivateFindingEvent)="reactivateFinding()"
-            (addCommentEvent)="addComment()"
-            [teamId]="teamId"
-            (newCommentChange)="newComment = $event">
-    </app-team-vulnerability-details>
-
-    <!-- Toast Notifications -->
-    <c-toaster [placement]="position" class="p-3 toast-container" position="fixed">
-        <c-toast
-                [color]="toastStatus"
-                (visibleChange)="onVisibleChange($event)"
-                [visible]="visible">
-            <c-toast-header>
-                <svg cIcon name="cilBell" class="me-2"></svg>
-                <span>Security Alert</span>
-            </c-toast-header>
-            <c-toast-body>{{ toastMessage }}</c-toast-body>
-        </c-toast>
-    </c-toaster>
-
-    <!-- Change Team Modal -->
-    <c-modal
-            id="changeTeamModal"
-            alignment="center"
-            [visible]="changeTeamModalVisible"
-            (visibleChange)="changeTeamModalVisible = $event"
-            class="modal-container">
-        <c-modal-header>
-            <h5 cModalTitle>Change Team Assignment</h5>
-        </c-modal-header>
-        <c-modal-body class="modal-body">
-            <div class="mb-3">
-                <label cLabel for="newTeamSelect" class="form-label">Select New Team</label>
-                <select id="newTeamSelect"
-                        class="form-select"
-                        [(ngModel)]="selectedNewTeamId">
-                    <option [ngValue]="null">Choose a team...</option>
-                    <option *ngFor="let team of availableTeams"
-                            [ngValue]="team.id">
-                        {{ team.name }}
-                    </option>
-                </select>
+<c-card class="asset-header">
+    <div class="asset-header-top">
+        <div class="asset-identity">
+            <div class="asset-title-row">
+                <h2 class="asset-title">{{ teamData?.name || 'Team' }}</h2>
             </div>
-        </c-modal-body>
-        <c-modal-footer>
-            <button cButton color="secondary" (click)="changeTeamModalVisible = false">
-                Cancel
-            </button>
-            <button cButton color="primary" [disabled]="!selectedNewTeamId">
-                Confirm Change
-            </button>
-        </c-modal-footer>
-    </c-modal>
+            <div class="asset-meta-row">
+                <span>{{ reposData.length }} {{ reposData.length === 1 ? 'repository' : 'repositories' }}</span>
+                <span class="meta-sep">&middot;</span>
+                <span>{{ cloudSubscriptionsData?.length || 0 }} {{ (cloudSubscriptionsData?.length || 0) === 1 ? 'cloud subscription' : 'cloud subscriptions' }}</span>
+            </div>
+            <p class="asset-hint">Open findings on the default branch of each repository. Cloud findings are on each subscription.</p>
+            <div class="asset-links" *ngIf="reposData.length || cloudSubscriptionsData?.length">
+                <a class="asset-link" *ngFor="let repo of reposData" [routerLink]="['/show-repo', repo.id]">{{ repo.target }}</a>
+                <a class="asset-link" *ngFor="let subscription of cloudSubscriptionsData"
+                   [routerLink]="['/show-cloud-subscription', subscription.id]">{{ subscription.external_project_name || subscription.name }}</a>
+            </div>
+        </div>
+    </div>
+    <app-asset-glance [teamId]="+teamId" [mttrDays]="assetStats?.mttrDays ?? null" [lastScan]="lastScanIso"
+                      [refresh]="findingsVersion" (focus)="onFocus($event)"></app-asset-glance>
+</c-card>
+
+<div class="repo-tabs-container">
+    <c-card>
+        <c-tabs [activeItemKey]="activeTab" (activeItemKeyChange)="onTabChange($event)">
+            <c-tabs-list variant="underline-border">
+                <button cTab [itemKey]="0">
+                    <svg cIcon name="cil-bug" class="me-2"></svg>
+                    Findings
+                </button>
+                <button cTab [itemKey]="1">
+                    <svg cIcon name="cil-chart-line" class="me-2"></svg>
+                    Overview
+                </button>
+                <button cTab [itemKey]="2">
+                    <svg cIcon name="cil-magnifying-glass" class="me-2"></svg>
+                    Scan Info
+                </button>
+            </c-tabs-list>
+            <c-tabs-content>
+                <c-tab-panel class="tab-content-panel" [itemKey]="0">
+                    <app-repository-findings
+                            *ngIf="teamId"
+                            scope="team"
+                            [scopeId]="+teamId"
+                            [jiraEnabled]="jiraEnabled"
+                            [refresh]="findingsVersion"
+                            [paused]="detailsModal"
+                            (open)="onViewFindingGroup($event)"
+                            (suppress)="suppressListed($event)"
+                            (createTickets)="createJiraTicketsBulk($event)"
+                            (createTicketForGroup)="createJiraTicketsBulk($event)">
+                    </app-repository-findings>
+                </c-tab-panel>
+                <c-tab-panel class="tab-content-panel" [itemKey]="1">
+                    <app-repository-overview *ngIf="teamId && visitedTabs.has(1)" [teamId]="+teamId"
+                                             [refresh]="findingsVersion"></app-repository-overview>
+                </c-tab-panel>
+                <c-tab-panel class="tab-content-panel" [itemKey]="2">
+                    <app-team-scan-info *ngIf="visitedTabs.has(2)"
+                            [scanInfoLoading]="scanInfoLoading"
+                            [allScanInfos]="allScanInfos"
+                            [scanInfoLimit]="scanInfoLimit">
+                    </app-team-scan-info>
+                </c-tab-panel>
+            </c-tabs-content>
+        </c-tabs>
+    </c-card>
 </div>
+
+<app-vulnerability-details
+        [detailsModal]="detailsModal"
+        [selectedRowId]="selectedRowId"
+        [details]="findingDetails"
+        [suppressReason]="suppressReason"
+        [suppressReasons]="suppressReasons"
+        [isAddingComment]="isAddingComment"
+        [newComment]="newComment"
+        [delegateSuppress]="true"
+        [repoId]="teamId"
+        [group]="selectedGroup"
+        [groupIndex]="selectedGroupIndex"
+        [groupCount]="findingGroups.length"
+        [jiraEnabled]="jiraEnabled"
+        (navigateGroupEvent)="onNavigateGroup($event)"
+        (selectInstanceEvent)="onSelectGroupInstance($event)"
+        (createTicketForGroupEvent)="createJiraTicketsBulk($event)"
+        (handleDetailsModalEvent)="handleDetailsModal($event)"
+        (closeModalEvent)="closeModal()"
+        (reactivateFindingEvent)="reactivateFinding()"
+        (addCommentEvent)="addComment()"
+        (newCommentChange)="newComment = $event"
+        (suppressRequest)="suppressFromPanel($event)">
+</app-vulnerability-details>
+
+<c-toaster [placement]="position" class="p-3" position="fixed">
+    <c-toast [color]="toastStatus" (visibleChange)="onVisibleChange($event)" [visible]="visible">
+        <c-toast-header>Finding management</c-toast-header>
+        <c-toast-body><p>{{ toastMessage }}</p></c-toast-body>
+    </c-toast>
+</c-toaster>

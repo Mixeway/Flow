@@ -24,7 +24,7 @@ import { providerFileLink } from '../finding-links';
 
 type StatusFilter = 'OPEN' | 'ALL' | 'NEW' | 'EXISTING' | 'SUPRESSED' | 'REMOVED';
 type Quick = 'exploitable' | 'breached' | 'ai' | 'recent';
-type Grouping = 'rule' | 'file' | 'none';
+type Grouping = 'rule' | 'file' | 'component' | 'none';
 type Sort = 'priority' | 'severity' | 'sla' | 'newest';
 
 interface ListState {
@@ -54,6 +54,10 @@ const SOURCES: { key: string; label: string }[] = [
   { key: 'IAC', label: 'IaC' }, { key: 'DAST', label: 'DAST' }, { key: 'GITLAB_SCANNER', label: 'GitLab' }
 ];
 
+const CLOUD_SOURCES: { key: string; label: string }[] = [
+  { key: 'CLOUD_SCANNER', label: 'Findings' }, { key: 'CLOUD_ISSUE', label: 'Issues' }
+];
+
 const QUICK: { key: Quick; label: string; title: string }[] = [
   { key: 'exploitable', label: 'Exploitable', title: 'A known exploit, or an EPSS in the top 10%' },
   { key: 'breached', label: 'Past SLA', title: 'Open past the date its SLA set for fixing it' },
@@ -75,6 +79,12 @@ const QUICK: { key: Quick; label: string; title: string }[] = [
 })
 export class RepositoryFindingsComponent implements OnInit, OnChanges {
   @Input() repoId = 0;
+  /** repository lists one branch; team lists the default branch of each repository; cloud lists one subscription. */
+  @Input() scope: 'repository' | 'team' | 'cloud' = 'repository';
+  /** The team or subscription, when scope is not repository. */
+  @Input() scopeId = 0;
+  /** Cloud findings have no suppress action. */
+  @Input() allowSuppress = true;
   @Input() repoData: any;
   /** The branch listed; the default branch when null. */
   @Input() branchId: number | null = null;
@@ -94,8 +104,11 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
   @ViewChild('searchBox') searchBox?: ElementRef<HTMLInputElement>;
 
   readonly severities = SEVERITIES;
-  readonly sources = SOURCES;
   readonly quickFilters = QUICK;
+
+  get sources(): { key: string; label: string }[] {
+    return this.scope === 'cloud' ? CLOUD_SOURCES : SOURCES;
+  }
 
   state: ListState = { ...DEFAULT_STATE };
   findings: RepositoryFinding[] = [];
@@ -120,8 +133,9 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
     this.load$.pipe(
       switchMap(() => {
         this.loading = true;
-        return this.repositoryListService.findings(this.repoId, this.branchId).pipe(catchError(error => {
-          this.error = error?.status === 404 ? 'This repository is not available to you.' : 'The findings could not be loaded.';
+        return this.loadFindings().pipe(catchError(error => {
+          const noun = this.scope === 'team' ? 'team' : this.scope === 'cloud' ? 'subscription' : 'repository';
+          this.error = error?.status === 404 ? `This ${noun} is not available to you.` : 'The findings could not be loaded.';
           return of(null);
         }));
       }),
@@ -137,7 +151,7 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
       }
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
-      this.state = readState(params);
+      this.state = readState(params, this.scope);
       this.rebuild(true);
     });
     this.search$.pipe(debounceTime(250), takeUntilDestroyed(this.destroyRef)).subscribe(search => this.update({ search }));
@@ -146,9 +160,19 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (this.loadedOnce && (changes['branchId'] || changes['refresh'] || changes['repoId'])) {
+    if (this.loadedOnce && (changes['branchId'] || changes['refresh'] || changes['repoId'] || changes['scopeId'] || changes['scope'])) {
       this.load$.next();
     }
+  }
+
+  private loadFindings() {
+    if (this.scope === 'team') {
+      return this.repositoryListService.teamFindings(this.scopeId);
+    }
+    if (this.scope === 'cloud') {
+      return this.repositoryListService.cloudFindings(this.scopeId);
+    }
+    return this.repositoryListService.findings(this.repoId, this.branchId);
   }
 
   // ─── Filters ─────────────────────────────────────────────────
@@ -157,7 +181,7 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
     const next = { ...this.state, ...change };
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: writeState(next),
+      queryParams: writeState(next, this.scope),
       queryParamsHandling: 'merge',
       replaceUrl: true
     });
@@ -231,7 +255,7 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
       this.quickCounts[quick.key] = forQuick.filter(finding => matchesQuick(finding, quick.key, now)).length;
     }
 
-    this.rows = sortRows(group(kept, s.group), s.sort);
+    this.rows = sortRows(group(kept, s.group, this.scope !== 'repository'), s.sort);
     if (resetPaging) {
       this.shown = PAGE;
       this.cursor = -1;
@@ -360,7 +384,7 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
   }
 
   sourceLabel(source: string): string {
-    return SOURCES.find(s => s.key === source)?.label ?? source?.replace('_', ' ');
+    return [...SOURCES, ...CLOUD_SOURCES].find(s => s.key === source)?.label ?? source?.replace('_', ' ');
   }
 
   statusLabel(status: string): string {
@@ -449,6 +473,7 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
       Priority: finding.priority,
       Severity: finding.severity,
       Name: finding.name,
+      Repository: this.scope === 'repository' ? '' : (finding.assetName ?? ''),
       Location: finding.location,
       Source: finding.source,
       Status: this.statusLabel(finding.status),
@@ -463,8 +488,10 @@ export class RepositoryFindingsComponent implements OnInit, OnChanges {
     })));
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, sheet, onlySelected ? 'Selected' : 'Findings');
-    const branch = (this.branchName || this.repoData?.defaultBranch?.name || 'branch').replace(/[^\w.-]+/g, '_');
-    const name = (this.repoData?.name || 'repository').replace(/[^\w.-]+/g, '_');
+    const branch = this.scope === 'repository'
+      ? (this.branchName || this.repoData?.defaultBranch?.name || 'branch').replace(/[^\w.-]+/g, '_')
+      : this.scope;
+    const name = (this.repoData?.name || this.scope).replace(/[^\w.-]+/g, '_');
     XLSX.writeFile(book, `findings_${name}_${branch}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   }
 }
@@ -477,6 +504,7 @@ function matchesStatus(finding: RepositoryFinding, status: StatusFilter): boolea
 
 function matchesSearch(finding: RepositoryFinding, search: string): boolean {
   return finding.name?.toLowerCase().includes(search) || finding.location?.toLowerCase().includes(search)
+    || finding.assetName?.toLowerCase().includes(search)
     || finding.cwes.some(cwe => `cwe-${cwe}` === search || `cwe-${cwe}`.startsWith(search) && search.length > 4)
     || (finding.jiraTicketKey ?? '').toLowerCase().includes(search);
 }
@@ -505,23 +533,28 @@ function fileOf(location: string): string {
   return (location || '').replace(/:\d+(:\d+)?$/, '');
 }
 
-function groupKey(finding: RepositoryFinding, grouping: Grouping): string {
+function groupKey(finding: RepositoryFinding, grouping: Grouping, separateAssets: boolean): string {
+  const asset = separateAssets ? `${finding.assetId ?? 0}:` : '';
   if (grouping === 'none') {
     return `one:${finding.id}`;
   }
   // One package upgrade fixes every vulnerability it carries, so for SCA the package is the unit of work either way.
+  // Across repositories each package stays with its own repository.
   if (finding.source === 'SCA') {
-    return `SCA:${(finding.location || '').trim()}`;
+    return `${asset}SCA:${(finding.location || '').trim()}`;
+  }
+  if (grouping === 'component') {
+    return `${asset}component:${(finding.location || '').trim()}`;
   }
   return grouping === 'file'
-    ? `file:${fileOf(finding.location)}`
-    : `${finding.source}:${(finding.name || '').trim()}`;
+    ? `${asset}file:${fileOf(finding.location)}`
+    : `${asset}${finding.source}:${(finding.name || '').trim()}`;
 }
 
-function group(findings: RepositoryFinding[], grouping: Grouping): FindingGroup[] {
+function group(findings: RepositoryFinding[], grouping: Grouping, separateAssets = false): FindingGroup[] {
   const buckets = new Map<string, RepositoryFinding[]>();
   for (const finding of findings) {
-    const key = groupKey(finding, grouping);
+    const key = groupKey(finding, grouping, separateAssets);
     const bucket = buckets.get(key);
     bucket ? bucket.push(finding) : buckets.set(key, [finding]);
   }
@@ -530,12 +563,16 @@ function group(findings: RepositoryFinding[], grouping: Grouping): FindingGroup[
     const ordered = [...instances].sort((a, b) => b.priority - a.priority
       || (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0));
     const first = ordered[0];
+    const cloud = ordered.every(i => i.source === 'CLOUD_SCANNER' || i.source === 'CLOUD_ISSUE');
     const groupedBy: FindingGroup['groupedBy'] = grouping === 'none' ? 'none'
+      : grouping === 'component' ? 'component'
       : first.source === 'SCA' ? 'package' : grouping === 'file' ? 'file' : 'rule';
-    const label = groupedBy === 'package' ? (first.location || first.name)
+    const label = groupedBy === 'package' || groupedBy === 'component' ? (first.location || first.name)
       : groupedBy === 'file' ? fileOf(first.location) || first.name : first.name;
-    const distinct = unique(ordered.map(i => groupedBy === 'package' || groupedBy === 'file' ? i.name : i.location));
-    const many = groupedBy === 'package' ? 'vulnerabilities' : groupedBy === 'file' ? 'findings' : 'locations';
+    const distinct = unique(ordered.map(i => groupedBy === 'package' || groupedBy === 'file' || groupedBy === 'component' ? i.name : i.location));
+    const many = groupedBy === 'package' ? 'vulnerabilities'
+      : groupedBy === 'file' || groupedBy === 'component' ? 'findings'
+      : cloud ? 'components' : 'locations';
     const openOnes = ordered.filter(i => OPEN_STATUSES.includes(i.status));
     const ai = ordered.reduce((best, i) => (AI_RANK[i.aiGrade ?? ''] ?? 0) > (AI_RANK[best.aiGrade ?? ''] ?? 0) ? i : best, first);
     rows.push({
@@ -596,30 +633,41 @@ function extreme(values: (string | null)[], pick: (...n: number[]) => number): s
 
 // ─── The state in the address ──────────────────────────────────
 
-function readState(params: ParamMap): ListState {
+function defaultGroup(scope: 'repository' | 'team' | 'cloud'): Grouping {
+  return scope === 'cloud' ? 'component' : 'rule';
+}
+
+function readState(params: ParamMap, scope: 'repository' | 'team' | 'cloud'): ListState {
   const list = (name: string) => (params.get(name) || '').split(',').filter(Boolean);
   const pick = <T extends string>(value: string | null, allowed: readonly T[], fallback: T): T =>
     allowed.includes(value as T) ? value as T : fallback;
+  let group = pick(params.get('group'), ['rule', 'file', 'component', 'none'] as const, defaultGroup(scope));
+  if (scope === 'cloud' && group === 'file') {
+    group = 'component';
+  }
+  if (scope !== 'cloud' && group === 'component') {
+    group = 'file';
+  }
   return {
     search: params.get('q') || '',
     severities: list('severity').map(s => s.toUpperCase()).filter(s => SEVERITIES.includes(s)),
-    source: pick(params.get('source'), SOURCES.map(s => s.key), ''),
+    source: pick(params.get('source'), [...SOURCES, ...CLOUD_SOURCES].map(s => s.key), ''),
     status: pick(params.get('status')?.toUpperCase() ?? null, ['OPEN', 'ALL', 'NEW', 'EXISTING', 'SUPRESSED', 'REMOVED'] as const, 'OPEN'),
     quick: list('quick').filter((q): q is Quick => QUICK.some(k => k.key === q)),
-    group: pick(params.get('group'), ['rule', 'file', 'none'] as const, 'rule'),
+    group,
     sort: pick(params.get('sort'), ['priority', 'severity', 'sla', 'newest'] as const, 'priority')
   };
 }
 
 /** Only what differs from the defaults goes in the address; null removes a parameter. */
-function writeState(state: ListState): Record<string, string | null> {
+function writeState(state: ListState, scope: 'repository' | 'team' | 'cloud'): Record<string, string | null> {
   return {
     q: state.search.trim() || null,
     severity: state.severities.length ? state.severities.join(',') : null,
     source: state.source || null,
     status: state.status !== 'OPEN' ? state.status.toLowerCase() : null,
     quick: state.quick.length ? state.quick.join(',') : null,
-    group: state.group !== 'rule' ? state.group : null,
+    group: state.group !== defaultGroup(scope) ? state.group : null,
     sort: state.sort !== 'priority' ? state.sort : null
   };
 }

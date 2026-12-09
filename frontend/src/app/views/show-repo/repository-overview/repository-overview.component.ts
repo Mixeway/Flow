@@ -43,8 +43,8 @@ const PERIODS = [{ days: 30, label: '30 days' }, { days: 90, label: '90 days' },
           <button type="button" *ngFor="let period of periods" [class.active]="days === period.days"
                   [attr.aria-pressed]="days === period.days" (click)="setPeriod(period.days)">{{ period.label }}</button>
         </div>
-        <span class="muted small" *ngIf="data">{{ periodLabel }} · default branch</span>
-        <a class="kpi-strip-link" [routerLink]="['/stats']" [queryParams]="{ repos: repoId }">Open in Statistics →</a>
+        <span class="muted small" *ngIf="data">{{ periodLabel }} · {{ scopeNote }}</span>
+        <a class="kpi-strip-link" [routerLink]="['/stats']" [queryParams]="statsLink">Open in Statistics →</a>
       </div>
 
       <div class="stats-error" *ngIf="error">{{ error }}</div>
@@ -94,7 +94,7 @@ const PERIODS = [{ days: 30, label: '30 days' }, { days: 90, label: '90 days' },
             <ng-template #noOpen><div class="stats-empty">No open findings, so nothing can miss its SLA.</div></ng-template>
           </section>
 
-          <section class="stats-card">
+          <section class="stats-card" *ngIf="!subscriptionId">
             <header class="stats-card-header">
               <div>
                 <h3>Caught before the merge</h3>
@@ -120,6 +120,10 @@ const PERIODS = [{ days: 30, label: '30 days' }, { days: 90, label: '90 days' },
 })
 export class RepositoryOverviewComponent implements OnInit, OnChanges {
   @Input() repoId = 0;
+  /** Set instead of repoId to show one team's repositories. */
+  @Input() teamId = 0;
+  /** Set instead of repoId to show one cloud subscription. */
+  @Input() subscriptionId = 0;
   /** Changes when findings changed, so the numbers load again. */
   @Input() refresh = 0;
 
@@ -155,7 +159,8 @@ export class RepositoryOverviewComponent implements OnInit, OnChanges {
           sla: this.statsService.sla(filter, 1),
           shiftLeft: this.statsService.shiftLeft(filter)
         }).pipe(catchError(error => {
-          this.error = error?.status === 404 ? 'This repository is not available to you.' : 'The statistics could not be loaded.';
+          const noun = this.subscriptionId > 0 ? 'subscription' : this.teamId > 0 ? 'team' : 'repository';
+          this.error = error?.status === 404 ? `This ${noun} is not available to you.` : 'The statistics could not be loaded.';
           return of(null);
         }));
       }),
@@ -197,13 +202,32 @@ export class RepositoryOverviewComponent implements OnInit, OnChanges {
     this.load$.next();
   }
 
+  get scopeNote(): string {
+    if (this.subscriptionId > 0) {
+      return 'this subscription';
+    }
+    return this.teamId > 0 ? 'default branch of each repository' : 'default branch';
+  }
+
+  get statsLink(): Record<string, string | number> {
+    if (this.subscriptionId > 0) {
+      return { subscriptions: this.subscriptionId, asset: 'cloud' };
+    }
+    return this.teamId > 0 ? { teams: this.teamId } : { repos: this.repoId };
+  }
+
   private filter(): StatsFilter {
     const to = new Date();
     const from = new Date();
     from.setDate(to.getDate() - (this.days - 1));
+    const cloud = this.subscriptionId > 0;
     return {
-      from: isoDay(from), to: isoDay(to), teamIds: [], repoIds: [this.repoId], branch: 'DEFAULT', sources: [], severities: [],
-      exploitableOnly: false, assetType: 'CODE', subscriptionIds: [], criticalities: []
+      from: isoDay(from), to: isoDay(to),
+      teamIds: this.teamId > 0 ? [this.teamId] : [],
+      repoIds: !cloud && this.repoId > 0 ? [this.repoId] : [],
+      branch: 'DEFAULT', sources: [], severities: [],
+      exploitableOnly: false, assetType: cloud ? 'CLOUD' : 'CODE',
+      subscriptionIds: cloud ? [this.subscriptionId] : [], criticalities: []
     };
   }
 

@@ -182,4 +182,11 @@ export class RepoService {
             { withCredentials: true }
         );
     }
+    deleteRepos(repoIds: number[]): Observable<any> {
+        return this.http.post<any>(
+            `${this.loginUrl}/api/v1/coderepo/bulk/delete`,
+            { repositoryIds: repoIds },
+            { withCredentials: true }
+        );
+    }
 }

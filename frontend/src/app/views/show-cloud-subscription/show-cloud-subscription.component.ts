@@ -1,4 +1,12 @@
 import { AssetStats, AssetStatsService } from '../../service/AssetStatsService';
+import { RepositoryListService } from '../../service/RepositoryListService';
+import { FindingDetails, FindingGroup } from '../../model/repository-findings.models';
+import { RepositoryFindingsComponent } from '../show-repo/repository-findings/repository-findings.component';
+import { RepositoryOverviewComponent } from '../show-repo/repository-overview/repository-overview.component';
+import { VulnerabilityDetailsComponent } from '../show-repo/vulnerability-details/vulnerability-details.component';
+import { AssetGlanceComponent } from '../shared/asset-glance/asset-glance.component';
+import { RepositoryFocus } from '../show-repo/repository-info/repository-info.component';
+import { Subscription } from 'rxjs';
 import {
     AfterViewInit,
     ChangeDetectorRef,
@@ -11,7 +19,7 @@ import {DatePipe, NgClass, NgForOf, NgIf} from '@angular/common';
 import {CloudSubscriptionService} from '../../service/CloudSubscriptionService';
 import {AuthService} from '../../service/AuthService';
 import {TeamService} from "../../service/TeamService";
-import {ActivatedRoute, Router} from '@angular/router';
+import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {FindingDTO, SingleFindingDTO} from '../../model/FindingDTO';
 import {FormsModule} from '@angular/forms';
 import {
@@ -176,6 +184,11 @@ export interface CloudSubscriptionFindingStats {
         CloudVulnerabilityDetailsComponent,
         NgClass,
         TeamVulnerabilitiesTableComponent,
+        RouterLink,
+        RepositoryFindingsComponent,
+        RepositoryOverviewComponent,
+        VulnerabilityDetailsComponent,
+        AssetGlanceComponent,
     ],
     templateUrl: './show-cloud-subscription.component.html',
     styleUrls: ['./show-cloud-subscription.component.scss'],
@@ -307,6 +320,14 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
     // Comment properties
     newComment: string = '';
     isAddingComment: boolean = false;
+    findingDetails: FindingDetails | null = null;
+    findingGroups: FindingGroup[] = [];
+    selectedGroupIndex = -1;
+    selectedGroup: FindingGroup | null = null;
+    activeTab = 0;
+    visitedTabs = new Set<number>([0]);
+    findingsVersion = 0;
+    private findingLoad?: Subscription;
 
     private filterUiSnapshot: {
         filters: { [key: string]: string };
@@ -329,7 +350,8 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
         private datePipe: DatePipe,
         private cdr: ChangeDetectorRef,
         private teamService: TeamService,
-        private assetStatsService: AssetStatsService
+        private assetStatsService: AssetStatsService,
+        private repositoryListService: RepositoryListService
     ) {
         iconSet.icons = {...brandSet, ...freeSet};
         this.applyFilters();
@@ -346,6 +368,10 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
         this.route.paramMap.subscribe((params) => {
             this.id = params.get('id') || '';
         });
+        this.route.queryParamMap.subscribe(params => {
+            const raw = params.get('finding');
+            this.applyFindingParam(raw ? +raw : null);
+        });
         this.authService.hc().subscribe({
             next: () => {
             },
@@ -354,9 +380,6 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
             },
         });
         this.loadCloudSubscriptionInfo();
-        this.loadCloudFindings();
-        this.loadCloudIssues()
-
         this.loadCloudSubscriptionFindingStats();
         this.options2 = {
             responsive: true,
@@ -826,34 +849,22 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
         if (!this.newComment?.trim() || this.isAddingComment || this.selectedRowId === null) {
             return;
         }
-
         const findingId = this.selectedRowId;
         this.isAddingComment = true;
-
-        this.cloudSubscriptionService.addComment(+this.id, findingId, this.newComment.trim())
-            .subscribe({
-                next: () => {
-                    if (findingId !== null) {
-                        this.cloudSubscriptionService.getFinding(+this.id, findingId).subscribe({
-                            next: (response) => {
-                                this.singleVuln = response;
-                                this.newComment = '';
-                                this.toastStatus = 'success';
-                                this.toastMessage = 'Comment added successfully';
-                                this.toggleToast();
-                            }
-                        });
-                    }
-                },
-                error: (error) => {
-                    this.toastStatus = 'danger';
-                    this.toastMessage = 'Error adding comment';
-                    this.toggleToast();
-                },
-                complete: () => {
-                    this.isAddingComment = false;
-                }
-            });
+        this.cloudSubscriptionService.addComment(+this.id, findingId, this.newComment.trim()).subscribe({
+            next: () => {
+                this.newComment = '';
+                this.loadFindingDetails(findingId);
+            },
+            error: () => {
+                this.toastStatus = 'danger';
+                this.toastMessage = 'Error adding comment';
+                this.visible = true;
+            },
+            complete: () => {
+                this.isAddingComment = false;
+            }
+        });
     }
 
     position = 'top-end';
@@ -903,12 +914,120 @@ export class ShowCloudSubscriptionComponent implements OnInit, AfterViewInit {
         this.percentage = !this.visible ? 0 : this.percentage;
     }
 
-    handleDetailsModal(visible: boolean) {
-        this.detailsModal = visible;
+    get lastScanIso(): string | null {
+        const dates = (this.cloudScanInfos || []).map((scan: { insertedDate?: string }) => scan.insertedDate).filter(Boolean) as string[];
+        return dates.length ? dates.reduce((latest, date) => date > latest ? date : latest) : null;
     }
 
-    closeModal() {
+    onTabChange(key: string | number | undefined): void {
+        if (typeof key === 'number') {
+            this.activeTab = key;
+            this.visitedTabs.add(key);
+        }
+    }
+
+    onFocus(focus: RepositoryFocus): void {
+        this.onTabChange(0);
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { quick: focus === 'open' ? null : focus, status: null, severity: null, q: null, source: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+        });
+        document.querySelector('app-repository-findings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    onViewFindingGroup(event: { group: FindingGroup; groups: FindingGroup[]; index: number }): void {
+        this.findingGroups = event.groups;
+        this.selectedGroupIndex = event.index;
+        this.openGroupAt(event.index >= 0 ? event.index : 0, event.group);
+    }
+
+    onNavigateGroup(offset: number): void {
+        const target = this.selectedGroupIndex + offset;
+        if (target < 0 || target >= this.findingGroups.length) {
+            return;
+        }
+        this.openGroupAt(target);
+    }
+
+    onSelectGroupInstance(instanceId: number): void {
+        this.showFinding(instanceId, false);
+    }
+
+    private openGroupAt(index: number, fallbackGroup?: FindingGroup): void {
+        const group = this.findingGroups[index] ?? fallbackGroup;
+        if (!group) {
+            return;
+        }
+        const wasOpen = this.detailsModal;
+        this.selectedGroupIndex = index;
+        this.selectedGroup = group;
+        this.showFinding(group.representative.id, !wasOpen);
+    }
+
+    private showFinding(findingId: number, addHistory: boolean): void {
+        this.selectedRowId = findingId;
+        this.detailsModal = true;
+        this.loadFindingDetails(findingId);
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { finding: findingId },
+            queryParamsHandling: 'merge',
+            replaceUrl: !addHistory,
+        });
+    }
+
+    private applyFindingParam(findingId: number | null): void {
+        if (findingId === null) {
+            this.detailsModal = false;
+            return;
+        }
+        if (findingId === this.selectedRowId && this.detailsModal) {
+            return;
+        }
+        const index = this.findingGroups.findIndex(group => group.ids.includes(findingId));
+        this.selectedGroupIndex = index;
+        this.selectedGroup = index >= 0 ? this.findingGroups[index] : null;
+        this.selectedRowId = findingId;
+        this.detailsModal = true;
+        this.loadFindingDetails(findingId);
+    }
+
+    private loadFindingDetails(findingId: number): void {
+        this.findingLoad?.unsubscribe();
+        this.findingLoad = this.repositoryListService.cloudFinding(+this.id, findingId).subscribe({
+            next: details => this.findingDetails = details,
+            error: () => {
+                this.toastStatus = 'danger';
+                this.toastMessage = 'This finding could not be loaded.';
+                this.visible = true;
+                this.closeModal();
+            }
+        });
+    }
+
+    refreshFindings(): void {
+        this.findingsVersion++;
+        this.loadCloudSubscriptionFindingStats();
+    }
+
+    handleDetailsModal(visible: boolean): void {
+        if (!visible && this.detailsModal) {
+            this.closeModal();
+        }
+    }
+
+    closeModal(): void {
         this.detailsModal = false;
+        if (this.route.snapshot.queryParamMap.has('finding')) {
+            this.router.navigate([], {
+                relativeTo: this.route,
+                queryParams: { finding: null },
+                queryParamsHandling: 'merge',
+                replaceUrl: true,
+            });
+        }
     }
 
     /**

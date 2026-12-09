@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.Principal;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -52,6 +53,23 @@ public class DeleteCodeRepoService {
         performDelete(repoId);
     }
 
+    /** Deletes every listed repository. The caller is expected to be an administrator. */
+    @Transactional
+    public void deleteRepos(List<Long> repoIds, Principal principal) {
+        if (repoIds == null || repoIds.isEmpty()) {
+            throw new IllegalArgumentException("Repository IDs cannot be empty");
+        }
+        for (Long repoId : repoIds) {
+            CodeRepo repo = findCodeRepoService.findById(repoId)
+                    .orElseThrow(() -> new CodeRepoNotFoundException("Code repository not found: " + repoId));
+            permissionFactory.canUserManageTeam(repo.getTeam(), principal);
+        }
+        for (Long repoId : repoIds) {
+            performBulkDelete(repoId);
+        }
+        log.info("[CodeRepo] Deleted {} repositories by {}", repoIds.size(), principal.getName());
+    }
+
     private void performDelete(long repoId) {
         CodeRepo repo = codeRepoRepository.findById(repoId).orElse(null);
         if (repo == null) {
@@ -79,5 +97,38 @@ public class DeleteCodeRepoService {
         codeRepoRepository.deleteRepoRowById(repoId);
 
         log.info("[CodeRepo] Successfully deleted repository id={} name={}", repoId, name);
+    }
+
+    /**
+     * Same rows as {@link #performDelete}, removed with one statement per table. Used only by the
+     * admin bulk endpoint, so a repository with a long finding history does not delete row by row.
+     */
+    private void performBulkDelete(long repoId) {
+        CodeRepo repo = codeRepoRepository.findById(repoId).orElse(null);
+        if (repo == null) {
+            log.warn("[CodeRepo] Skipping bulk deletion, repository id={} not found", repoId);
+            return;
+        }
+
+        String name = repo.getName();
+        log.info("[CodeRepo] Starting bulk deletion of repository id={} name={}", repoId, name);
+
+        commentRepository.deleteByCodeRepoId(repoId);
+        findingRepository.deleteByCodeRepoId(repoId);
+        scanInfoRepository.deleteByCodeRepoId(repoId);
+        codeRepoFindingStatsRepository.deleteByCodeRepoId(repoId);
+
+        appDataTypeRepository.deleteCategoryGroupsByCodeRepoId(repoId);
+        appDataTypeRepository.deleteLocationsByCodeRepoId(repoId);
+        appDataTypeRepository.deleteByCodeRepoId(repoId);
+
+        suppressRuleRepository.deleteByCodeRepoId(repoId);
+        codeRepoRepository.deleteComponentLinksByRepoId(repoId);
+        codeRepoRepository.deleteLanguagesByRepoId(repoId);
+        codeRepoRepository.clearDefaultBranchByRepoId(repoId);
+        codeRepoBranchRepository.deleteByCodeRepoId(repoId);
+        codeRepoRepository.deleteRepoRowById(repoId);
+
+        log.info("[CodeRepo] Successfully bulk-deleted repository id={} name={}", repoId, name);
     }
 }

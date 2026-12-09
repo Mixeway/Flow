@@ -27,12 +27,16 @@ export interface RepositoryFinding {
   slaDue: string | null;
   /** Severity weight × 2 exploitable × 1.5 past SLA × criticality; 0 when not open. */
   priority: number;
+  /** The repository, or the cloud subscription, this finding belongs to. */
+  assetId: number;
+  assetName: string;
 }
 
 /**
  * One row of the list. Grouped by rule, a row stands for every place one rule fires (for SCA, every vulnerability
- * of one package, since one upgrade fixes them all); grouped by file, for every finding in one file; ungrouped, for
- * one finding. The details panel walks the instances of the row it was opened from.
+ * of one package, since one upgrade fixes them all); grouped by file, for every finding in one file; grouped by
+ * component, for every finding on one cloud asset; ungrouped, for one finding. The details panel walks the
+ * instances of the row it was opened from.
  */
 export interface FindingGroup {
   key: string;
@@ -40,7 +44,7 @@ export interface FindingGroup {
   /** The one location, or how many the row covers. */
   detail: string;
   detailTooltip: string;
-  groupedBy: 'package' | 'rule' | 'file' | 'none';
+  groupedBy: 'package' | 'rule' | 'file' | 'component' | 'none';
   source: string;
   severity: string;
   status: FindingStatus;

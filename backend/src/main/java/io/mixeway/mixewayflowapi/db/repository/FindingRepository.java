@@ -223,6 +223,11 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
 
     void deleteByCodeRepo(CodeRepo codeRepo);
 
+    /** Bulk delete used by the admin repository management endpoint. finding_event rows follow the foreign key. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM Finding f WHERE f.codeRepo.id = :repoId")
+    void deleteByCodeRepoId(@Param("repoId") Long repoId);
+
     /** Open findings on the default branch of each repository, by scanner, most findings first. */
     @Query(value = """
         SELECT

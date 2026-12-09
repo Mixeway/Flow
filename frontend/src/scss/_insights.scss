@@ -1308,6 +1308,89 @@
   margin-top: 0.35rem;
 }
 
+// ─── Team and cloud pages use the same header shape as a repository ───
+.asset-header {
+  margin-bottom: 1.5rem;
+
+  .asset-header-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: 1rem 1.25rem 0.35rem;
+  }
+
+  .asset-identity {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .asset-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .asset-title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.3;
+    word-break: break-word;
+  }
+
+  .asset-meta-row,
+  .asset-hint {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    font-size: 0.8125rem;
+    color: var(--cui-secondary-color);
+  }
+
+  .asset-hint {
+    margin-top: 0.35rem;
+  }
+
+  .asset-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    max-height: 6.5rem;
+    overflow: auto;
+    margin-top: 0.55rem;
+  }
+
+  .asset-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    padding: 0.2em 0.55em;
+    border-radius: 4px;
+    background: var(--cui-tertiary-bg);
+    color: var(--cui-body-color);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--cui-primary);
+    }
+  }
+
+  .scan-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8125rem;
+    color: var(--cui-info);
+  }
+}
+
 // ─── Repository page: numbers under the header and the findings list ───
 .insights-ui.repo-kpis {
   display: grid;

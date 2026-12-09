@@ -1,4 +1,11 @@
 import { AssetStats, AssetStatsService } from '../../service/AssetStatsService';
+import { RepositoryListService } from '../../service/RepositoryListService';
+import { FindingDetails, FindingGroup } from '../../model/repository-findings.models';
+import { RepositoryFindingsComponent } from '../show-repo/repository-findings/repository-findings.component';
+import { RepositoryOverviewComponent } from '../show-repo/repository-overview/repository-overview.component';
+import { VulnerabilityDetailsComponent } from '../show-repo/vulnerability-details/vulnerability-details.component';
+import { AssetGlanceComponent } from '../shared/asset-glance/asset-glance.component';
+import { RepositoryFocus } from '../show-repo/repository-info/repository-info.component';
 import {
     AfterViewInit,
     ChangeDetectorRef,
@@ -70,7 +77,7 @@ import {DatePipe, NgForOf, NgIf} from '@angular/common';
 import {RepoService} from '../../service/RepoService';
 import {CloudSubscriptionService} from '../../service/CloudSubscriptionService';
 import {AuthService} from '../../service/AuthService';
-import {ActivatedRoute, Router} from '@angular/router';
+import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {FindingDTO, SingleFindingDTO} from '../../model/FindingDTO';
 import {FormsModule} from '@angular/forms';
 import {TeamService} from "../../service/TeamService";
@@ -83,7 +90,7 @@ import {TeamVulnerabilitySummaryComponent} from "./team-vulnerability-summary/te
 import {TeamScanInfoComponent} from "./team-scan-info/team-scan-info.component";
 import {TeamStatisticsChartComponent} from "./team-statistics-chart/team-statistics-chart.component";
 import {TeamVulnerabilitiesTableComponent} from "./team-vulnerabilities-table/team-vulnerabilities-table.component";
-import {forkJoin} from "rxjs";
+import {forkJoin, Subscription} from "rxjs";
 
 interface Vulnerability {
     id: number;
@@ -222,6 +229,11 @@ interface TeamUser {
         TeamScanInfoComponent,
         TeamStatisticsChartComponent,
         TeamVulnerabilitiesTableComponent,
+        RouterLink,
+        RepositoryFindingsComponent,
+        RepositoryOverviewComponent,
+        VulnerabilityDetailsComponent,
+        AssetGlanceComponent,
     ],
     templateUrl: './show-team.component.html',
     styleUrls: ['./show-team.component.scss'],
@@ -437,6 +449,15 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
     jiraEnabled: boolean = false;
     teamIdForJira: number | null = null;
 
+    findingDetails: FindingDetails | null = null;
+    findingGroups: FindingGroup[] = [];
+    selectedGroupIndex = -1;
+    selectedGroup: FindingGroup | null = null;
+    activeTab = 0;
+    visitedTabs = new Set<number>([0]);
+    findingsVersion = 0;
+    private findingLoad?: Subscription;
+
     constructor(
         public iconSet: IconSetService,
         private repoService: RepoService,
@@ -449,7 +470,8 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
         private teamService: TeamService,
         private teamFindingsService: TeamFindingsService,
         private jiraService: JiraService,
-        private assetStatsService: AssetStatsService
+        private assetStatsService: AssetStatsService,
+        private repositoryListService: RepositoryListService
     ) {
         iconSet.icons = {...brandSet, ...freeSet};
 
@@ -470,6 +492,10 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
             this.teamIdForJira = +this.teamId || null;
             this.checkJiraConfig();
         });
+        this.route.queryParamMap.subscribe(params => {
+            const raw = params.get('finding');
+            this.applyFindingParam(raw ? +raw : null);
+        });
         this.authService.hc().subscribe({
             next: () => {
                 // Health check passed, proceed with loading the dashboard
@@ -480,8 +506,6 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
         });
         this.loadTeamInfo();
         this.loadCodeReposAndCloudSubscriptionsInfo();
-        this.loadSourceStats();
-        this.loadFindings();
         this.loadFindingStats();
     }
 
@@ -781,12 +805,164 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
         this.saveFilterState();
     }
 
-    handleDetailsModal(visible: boolean) {
-        this.detailsModal = visible;
+    get lastScanIso(): string | null {
+        const dates = (this.allScanInfos || []).map((scan: { insertedDate?: string }) => scan.insertedDate).filter(Boolean) as string[];
+        return dates.length ? dates.reduce((latest, date) => date > latest ? date : latest) : null;
     }
 
-    closeModal() {
+    onTabChange(key: string | number | undefined): void {
+        if (typeof key === 'number') {
+            this.activeTab = key;
+            this.visitedTabs.add(key);
+        }
+    }
+
+    onFocus(focus: RepositoryFocus): void {
+        this.onTabChange(0);
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { quick: focus === 'open' ? null : focus, status: null, severity: null, q: null, source: null },
+            queryParamsHandling: 'merge',
+            replaceUrl: true,
+        });
+        document.querySelector('app-repository-findings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    onViewFindingGroup(event: { group: FindingGroup; groups: FindingGroup[]; index: number }): void {
+        this.findingGroups = event.groups;
+        this.selectedGroupIndex = event.index;
+        this.openGroupAt(event.index >= 0 ? event.index : 0, event.group);
+    }
+
+    onNavigateGroup(offset: number): void {
+        const target = this.selectedGroupIndex + offset;
+        if (target < 0 || target >= this.findingGroups.length) {
+            return;
+        }
+        this.openGroupAt(target);
+    }
+
+    onSelectGroupInstance(instanceId: number): void {
+        this.showFinding(instanceId, false);
+    }
+
+    private openGroupAt(index: number, fallbackGroup?: FindingGroup): void {
+        const group = this.findingGroups[index] ?? fallbackGroup;
+        if (!group) {
+            return;
+        }
+        const wasOpen = this.detailsModal;
+        this.selectedGroupIndex = index;
+        this.selectedGroup = group;
+        this.showFinding(group.representative.id, !wasOpen);
+    }
+
+    private showFinding(findingId: number, addHistory: boolean): void {
+        this.selectedRowId = findingId;
+        this.detailsModal = true;
+        this.loadFinding(findingId);
+        this.router.navigate([], {
+            relativeTo: this.route,
+            queryParams: { finding: findingId },
+            queryParamsHandling: 'merge',
+            replaceUrl: !addHistory,
+        });
+    }
+
+    private applyFindingParam(findingId: number | null): void {
+        if (findingId === null) {
+            this.detailsModal = false;
+            return;
+        }
+        if (findingId === this.selectedRowId && this.detailsModal) {
+            return;
+        }
+        const index = this.findingGroups.findIndex(group => group.ids.includes(findingId));
+        this.selectedGroupIndex = index;
+        this.selectedGroup = index >= 0 ? this.findingGroups[index] : null;
+        this.selectedRowId = findingId;
+        this.detailsModal = true;
+        this.loadFinding(findingId);
+    }
+
+    private loadFinding(findingId: number): void {
+        this.findingLoad?.unsubscribe();
+        this.findingLoad = this.repositoryListService.teamFinding(+this.teamId, findingId).subscribe({
+            next: details => this.findingDetails = details,
+            error: () => {
+                this.toastStatus = 'danger';
+                this.toastMessage = 'This finding could not be loaded.';
+                this.visible = true;
+                this.closeModal();
+            }
+        });
+    }
+
+    refreshFindings(): void {
+        this.findingsVersion++;
+        this.loadFindingStats();
+    }
+
+    handleDetailsModal(visible: boolean): void {
+        if (!visible && this.detailsModal) {
+            this.closeModal();
+        }
+    }
+
+    closeModal(): void {
         this.detailsModal = false;
+        if (this.route.snapshot.queryParamMap.has('finding')) {
+            this.router.navigate([], {
+                relativeTo: this.route,
+                queryParams: { finding: null },
+                queryParamsHandling: 'merge',
+                replaceUrl: true,
+            });
+        }
+    }
+
+    suppressListed(findingIds: number[]): void {
+        if (!findingIds.length) {
+            return;
+        }
+        this.teamFindingsService.suppressMultipleTeamFindings(+this.teamId, findingIds).subscribe({
+            next: () => {
+                this.toastStatus = 'success';
+                this.toastMessage = `Suppressed ${findingIds.length} ${findingIds.length === 1 ? 'finding' : 'findings'}`;
+                this.visible = true;
+                this.refreshFindings();
+            },
+            error: () => {
+                this.toastStatus = 'danger';
+                this.toastMessage = 'Failed to suppress selected findings';
+                this.visible = true;
+            }
+        });
+    }
+
+    suppressFromPanel(event: { reason: string; days: number | null }): void {
+        if (!this.selectedRowId) {
+            return;
+        }
+        this.teamFindingsService.supressFinding(+this.teamId, this.selectedRowId, event.reason, event.days).subscribe({
+            next: () => {
+                this.toastStatus = 'success';
+                this.toastMessage = 'Successfully suppressed finding';
+                this.visible = true;
+                this.refreshFindings();
+            },
+            error: () => {
+                this.toastStatus = 'danger';
+                this.toastMessage = 'Failed to suppress the finding';
+                this.visible = true;
+            }
+        });
+    }
+
+    onFindingSuppressed(): void {
+        this.toastStatus = 'success';
+        this.toastMessage = 'Successfully suppressed finding';
+        this.visible = true;
     }
 
 
@@ -839,6 +1015,7 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
                         this.toastMessage = 'Successfully Re-Activated finding';
                         this.toggleToast();
                         this.loadFindings();
+                        this.refreshFindings();
                     },
                 });
         }
@@ -1125,72 +1302,26 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
     isAddingComment: boolean = false;
 
     addComment() {
-        if (!this.newComment?.trim() || this.isAddingComment || this.selectedRowId === null) {
+        const assetId = this.findingDetails?.finding.assetId;
+        if (!this.newComment?.trim() || this.isAddingComment || this.selectedRowId === null || !assetId) {
             return;
         }
-
-        const findingId = this.selectedRowId; // Store in a const to ensure type safety
-        const source = this.vulns.find(finding => finding.id == findingId)?.source;
-        const target = this.vulns.find(finding => finding.id == findingId)?.component_name;
-
+        const findingId = this.selectedRowId;
         this.isAddingComment = true;
-
-        if (source == 'CLOUD_SCANNER') {
-            const cloudSubscriptionId = this.cloudSubscriptionsData.find(
-                (cloudSubscription: { external_project_name: string; id: string }) => cloudSubscription.external_project_name == target)?.id;
-            this.cloudSubscriptionService.addComment(+cloudSubscriptionId, findingId, this.newComment.trim())
-                .subscribe({
-                    next: () => {
-                        // Refresh the finding details to get updated comments
-                        if (findingId !== null) { // Additional check to satisfy TypeScript
-                            this.cloudSubscriptionService.getFinding(+cloudSubscriptionId, findingId).subscribe({
-                                next: (response) => {
-                                    this.singleVuln = response;
-                                    this.newComment = '';
-                                    this.toastStatus = 'success';
-                                    this.toastMessage = 'Comment added successfully';
-                                    this.toggleToast();
-                                }
-                            });
-                        }
-                    },
-                    error: (error) => {
-                        this.toastStatus = 'danger';
-                        this.toastMessage = 'Error adding comment';
-                        this.toggleToast();
-                    },
-                    complete: () => {
-                        this.isAddingComment = false;
-                    }
-                });
-        } else {
-            const repoId = this.reposData.find(repo => repo.target == target)?.id;
-            this.repoService.addComment(+repoId, findingId, this.newComment.trim())
-                .subscribe({
-                    next: () => {
-                        // Refresh the finding details to get updated comments
-                        if (findingId !== null) { // Additional check to satisfy TypeScript
-                            this.repoService.getFinding(+repoId, findingId).subscribe({
-                                next: (response) => {
-                                    this.singleVuln = response;
-                                    this.newComment = '';
-                                    this.toastStatus = 'success';
-                                    this.toastMessage = 'Comment added successfully';
-                                    this.toggleToast();
-                                }
-                            });
-                        }
-                    },
-                    error: (error) => {
-                        this.toastStatus = 'danger';
-                        this.toastMessage = 'Error adding comment';
-                        this.toggleToast();
-                    },
-                    complete: () => {
-                        this.isAddingComment = false;
-                    }
-                });
-        }
+        this.repoService.addComment(assetId, findingId, this.newComment.trim()).subscribe({
+            next: () => {
+                this.newComment = '';
+                this.loadFinding(findingId);
+            },
+            error: () => {
+                this.toastStatus = 'danger';
+                this.toastMessage = 'Error adding comment';
+                this.visible = true;
+            },
+            complete: () => {
+                this.isAddingComment = false;
+            }
+        });
     }
 
 
@@ -1318,6 +1449,10 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
                 this.toastMessage = 'JIRA ticket created: ' + (response?.message || '');
                 this.visible = true;
                 this.loadFindings();
+                this.refreshFindings();
+                if (this.selectedRowId === findingId) {
+                    this.loadFinding(findingId);
+                }
             },
             error: (error) => {
                 this.toastStatus = 'danger';
@@ -1335,6 +1470,7 @@ export class ShowTeamComponent implements OnInit, AfterViewInit {
                 this.toastMessage = response.message;
                 this.visible = true;
                 this.loadFindings();
+                this.refreshFindings();
                 this.bulkActionMode = false;
                 this.selectedFindings = [];
             },

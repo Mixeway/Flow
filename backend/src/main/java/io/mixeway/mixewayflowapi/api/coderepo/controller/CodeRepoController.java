@@ -340,6 +340,24 @@ public class CodeRepoController {
     }
 
     @PreAuthorize("hasAuthority('ADMIN')")
+    @PostMapping(value = "/api/v1/coderepo/bulk/delete")
+    public ResponseEntity<StatusDTO> bulkDeleteRepos(@Valid @RequestBody BulkDeleteReposRequestDto request, Principal principal) {
+        try {
+            deleteCodeRepoService.deleteRepos(request.getRepositoryIds(), principal);
+            return ResponseEntity.ok(new StatusDTO("Selected repositories deleted."));
+        } catch (UnauthorizedException e) {
+            log.error("[CodeRepo] Unauthorized bulk delete by {}", principal.getName());
+            return new ResponseEntity<>(new StatusDTO("Unauthorized"), HttpStatus.FORBIDDEN);
+        } catch (CodeRepoNotFoundException e) {
+            log.error("[CodeRepo] Bulk delete by {} failed: {}", principal.getName(), e.getMessage());
+            return new ResponseEntity<>(new StatusDTO(e.getMessage()), HttpStatus.NOT_FOUND);
+        } catch (Exception e) {
+            log.error("[CodeRepo] Bulk delete by {} failed: {}", principal.getName(), e.getMessage());
+            return new ResponseEntity<>(new StatusDTO("Internal server error"), HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    @PreAuthorize("hasAuthority('ADMIN')")
     @DeleteMapping(value = "/api/v1/coderepo/{id}")
     public ResponseEntity<StatusDTO> deleteCodeRepo(@PathVariable("id") Long id, Principal principal) {
         try {
