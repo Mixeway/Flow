@@ -232,8 +232,23 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     assetStats: AssetStats | null = null;
     scanRunning: boolean = false;
     llmProgress: SastLlmProgressView | null = null;
-    private llmProgressTimer: ReturnType<typeof setInterval> | null = null;
+    /** SAST AI progress is read only while that analysis is running. */
+    private llmFollow = false;
     private llmWasActive = false;
+    private closed = false;
+    /** How often the open repository is asked whether its scan is still running. */
+    private static readonly SCAN_POLL_MS = 5000;
+    /** A scan that was accepted but is not marked running yet; after this, stop waiting. */
+    private static readonly SCAN_START_GRACE_MS = 60000;
+    /** A running or queued scan is followed at most this long, matching the scan timeout. */
+    private static readonly SCAN_POLL_LIMIT_MS = 2 * 60 * 60 * 1000;
+    private scanPollTimer: ReturnType<typeof setInterval> | null = null;
+    private scanPollStartedAt = 0;
+    private scanSeenRunning = false;
+    private scanExpectRunning = false;
+    private scanQueued = false;
+    /** Newest scan-history row when the scan was requested; null until the history is known. */
+    private scanInfoWatermark: string | null = null;
     userRole: string = 'USER';
 
     scanInfos: any[] = [];
@@ -307,10 +322,8 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     ngOnDestroy(): void {
-        if (this.llmProgressTimer != null) {
-            clearInterval(this.llmProgressTimer);
-            this.llmProgressTimer = null;
-        }
+        this.closed = true;
+        this.stopFollowingScan();
     }
 
     ngAfterViewInit() {
@@ -371,15 +384,18 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
             },
         });
         this.loadRepoInfo();
-        this.pollSastLlmProgress();
-        this.llmProgressTimer = setInterval(() => this.pollSastLlmProgress(), 2000);
+        this.watchLlmProgress();
         this.loadSummary();
         this.loadFindingStats();
 
     }
 
-    private pollSastLlmProgress(): void {
-        if (!this.repoId) {
+    /**
+     * The SAST analysis bar. Asked once when the page opens, and again only while an analysis is running,
+     * from the same follow loop as the scanners. Findings reload when that analysis finishes.
+     */
+    private watchLlmProgress(): void {
+        if (this.closed || !this.repoId) {
             return;
         }
         this.repoService.getSastLlmProgress(+this.repoId).subscribe({
@@ -388,13 +404,15 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.llmProgress = active
                     ? { phase: response.phase, analyzed: response.analyzed, total: response.total }
                     : null;
-                // When the AI analysis transitions from running to finished, reload the findings
-                // and stats so updated verdicts/statuses appear without a manual page reload.
                 if (this.llmWasActive && !active) {
                     this.refreshFindings();
                     this.loadFindingStats();
                 }
                 this.llmWasActive = active;
+                this.llmFollow = active;
+                if (active) {
+                    this.followScan();
+                }
             },
             error: () => {
                 // Keep the last counter. A single failed poll should not hide the bar.
@@ -406,28 +424,117 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
         this.scanInfoLoading = true;
         this.repoService.getRepo(+this.repoId).subscribe({
             next: (response) => {
-                this.repoData = response;
-                this.grouppedDataTypes = this.groupAppDataTypesByCategory(
-                    this.repoData.appDataTypes
-                );
-                this.topLanguages = this.getTopLanguages(this.repoData.languages);
-                this.scanInfos = response.scanInfos;
-                this.applyScanInfoFilter();
+                this.applyLoadedRepo(response);
                 this.scanInfoLoading = false;
-                this.checkJiraConfig(response);
-                if (
-                    response.sastScan === 'RUNNING' ||
-                    response.scaScan === 'RUNNING' ||
-                    response.secretsScan === 'RUNNING' ||
-                    response.iacScan === 'RUNNING' ||
-                    response.dastScan === 'RUNNING'
-                ) {
+                if (this.scannersRunning(response)) {
                     this.scanRunning = true;
+                    this.scanSeenRunning = true;
+                    this.followScan();
                 }
-                this.applyBranchParam();
             },
             error: () => {
                 this.scanInfoLoading = false;
+            },
+        });
+    }
+
+    /** Header, languages and scan history from one repository response. */
+    private applyLoadedRepo(response: any): void {
+        this.repoData = response;
+        this.grouppedDataTypes = this.groupAppDataTypesByCategory(this.repoData.appDataTypes);
+        this.topLanguages = this.getTopLanguages(this.repoData.languages);
+        this.scanInfos = response.scanInfos;
+        this.applyScanInfoFilter();
+        this.checkJiraConfig(response);
+        this.applyBranchParam();
+    }
+
+    private scannersRunning(repo: any): boolean {
+        return ['sastScan', 'scaScan', 'secretsScan', 'iacScan', 'dastScan', 'gitlabScan']
+            .some((field) => repo?.[field] === 'RUNNING');
+    }
+
+    /** Keep asking until the scan that was requested, or already running, has finished. */
+    private followRequestedScan(queued: boolean): void {
+        this.scanRunning = true;
+        this.scanQueued = queued;
+        this.scanExpectRunning = true;
+        this.scanInfoWatermark = this.repoData ? this.newestScanMark(this.scanInfos) : null;
+        this.followScan();
+    }
+
+    private newestScanMark(infos: any[] | null | undefined): string {
+        if (!infos?.length) {
+            return '';
+        }
+        return infos
+            .map((info) => `${info?.insertedDate ?? ''}:${info?.id ?? ''}`)
+            .sort()
+            .at(-1) ?? '';
+    }
+
+    private followScan(): void {
+        if (this.closed || this.scanPollTimer != null) {
+            return;
+        }
+        this.scanPollStartedAt = Date.now();
+        this.scanPollTimer = setInterval(() => this.pollScan(), ShowRepoComponent.SCAN_POLL_MS);
+    }
+
+    private stopFollowingScan(): void {
+        if (this.scanPollTimer != null) {
+            clearInterval(this.scanPollTimer);
+            this.scanPollTimer = null;
+        }
+        this.scanSeenRunning = false;
+        this.scanExpectRunning = false;
+        this.scanQueued = false;
+        this.scanInfoWatermark = null;
+    }
+
+    private pollScan(): void {
+        if (!this.repoId || Date.now() - this.scanPollStartedAt > ShowRepoComponent.SCAN_POLL_LIMIT_MS) {
+            this.scanRunning = false;
+            this.stopFollowingScan();
+            return;
+        }
+        this.repoService.getRepo(+this.repoId).subscribe({
+            next: (response) => {
+                const running = this.scannersRunning(response);
+                const mark = this.newestScanMark(response.scanInfos);
+                if (this.scanInfoWatermark === null) {
+                    this.scanInfoWatermark = mark;
+                }
+                if (running) {
+                    this.scanSeenRunning = true;
+                    this.scanRunning = true;
+                    return;
+                }
+                const scanRecorded = this.scanExpectRunning && mark !== this.scanInfoWatermark;
+                if (this.scanSeenRunning || scanRecorded) {
+                    this.applyLoadedRepo(response);
+                    this.scanRunning = false;
+                    this.scanSeenRunning = false;
+                    this.scanExpectRunning = false;
+                    this.scanQueued = false;
+                    this.scanInfoWatermark = null;
+                    this.refreshFindings();
+                    this.loadFindingStats();
+                    if (!this.llmFollow && this.scanPollTimer != null) {
+                        clearInterval(this.scanPollTimer);
+                        this.scanPollTimer = null;
+                    }
+                    return;
+                }
+                const stillStarting = this.scanExpectRunning
+                    && (this.scanQueued || Date.now() - this.scanPollStartedAt < ShowRepoComponent.SCAN_START_GRACE_MS);
+                if (!stillStarting && !this.llmFollow) {
+                    this.scanRunning = false;
+                    this.stopFollowingScan();
+                }
+                if (this.llmFollow) {
+                    this.watchLlmProgress();
+                }
             },
         });
     }
@@ -711,6 +818,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                     ? 'Scan added to the queue. It will start once the scan or AI analysis running for this repository finishes.'
                     : 'Successfully requested a scan';
                 this.toggleToast();
+                this.followRequestedScan(response?.status === 'queued');
                 this.loadRepoInfo();
             },
         });
@@ -727,7 +835,9 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.toggleToast();
                 this.loadRepoInfo();
                 if (source === 'SAST') {
-                    this.pollSastLlmProgress();
+                    this.llmFollow = true;
+                    this.followScan();
+                    this.watchLlmProgress();
                 }
             },
             error: () => {
@@ -746,6 +856,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                     ? `Scan for branch ${branchName} added to the queue. It will start once the scan or AI analysis running for this repository finishes.`
                     : `Scan requested for branch: ${branchName}`;
                 this.toggleToast();
+                this.followRequestedScan(response?.status === 'queued');
                 this.loadRepoInfo();
             },
             error: () => {
@@ -762,6 +873,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.toastStatus = 'success';
                 this.toastMessage = 'SBOM uploaded; SCA scan has been queued';
                 this.toggleToast();
+                this.followRequestedScan(true);
                 this.loadRepoInfo();
             },
             error: (err: any) => {
