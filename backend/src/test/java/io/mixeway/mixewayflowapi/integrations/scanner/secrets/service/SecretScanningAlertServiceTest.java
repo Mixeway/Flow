@@ -47,11 +47,11 @@ class SecretScanningAlertServiceTest {
     }
 
     @Test
-    void keepsCommitPathAndLine() {
+    void showsThePathAndLineAndKeepsTheCommitInTheKey() {
         SecretScanningOccurrence place = new SecretScanningOccurrence(new SecretScanningAlert(), COMMIT, "./src\\main\\app.py", 181);
 
-        assertEquals(COMMIT + ":src/main/app.py:181", place.location());
-        assertEquals(COMMIT + ":src/main/app.py:181", SecretScanningAlertService.placeKey(COMMIT.toUpperCase() + ":./src\\main\\app.py:181"));
+        assertEquals("src/main/app.py:181", place.location());
+        assertEquals(COMMIT + ":src/main/app.py:181", place.placeKey());
     }
 
     @Test
