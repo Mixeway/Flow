@@ -201,6 +201,9 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
     selectedRepoTokenIds: number[] = [];
     repoTokenLoading: boolean = false;
     repoTokenSaving: boolean = false;
+    repoDeleting: boolean = false;
+    deleteReposModalVisible: boolean = false;
+    deleteReposConfirmationText: string = '';
 
     inactiveTokenReport: InactiveTokenReport | null = null;
     inactiveTokenChecking: boolean = false;
@@ -907,6 +910,49 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
                 this.toastMessage = "Failed to update token for selected repositories";
                 this.toggleToast();
                 this.repoTokenSaving = false;
+            }
+        });
+    }
+
+    openDeleteReposModal() {
+        if (!this.selectedRepoTokenIds.length) {
+            this.toastStatus = "danger";
+            this.toastMessage = "Select at least one repository";
+            this.toggleToast();
+            return;
+        }
+        this.deleteReposConfirmationText = '';
+        this.deleteReposModalVisible = true;
+    }
+
+    closeDeleteReposModal() {
+        this.deleteReposModalVisible = false;
+        this.deleteReposConfirmationText = '';
+    }
+
+    deleteSelectedRepos() {
+        if (this.deleteReposConfirmationText !== 'accept' || !this.selectedRepoTokenIds.length) {
+            return;
+        }
+        const ids = [...this.selectedRepoTokenIds];
+        this.repoDeleting = true;
+        this.repoService.deleteRepos(ids).subscribe({
+            next: () => {
+                this.toastStatus = "success";
+                this.toastMessage = ids.length === 1
+                    ? "Repository deleted"
+                    : `Deleted ${ids.length} repositories`;
+                this.toggleToast();
+                this.selectedRepoTokenIds = [];
+                this.repoDeleting = false;
+                this.closeDeleteReposModal();
+                this.loadRepositoriesForTokenUpdate();
+            },
+            error: () => {
+                this.toastStatus = "danger";
+                this.toastMessage = "Failed to delete selected repositories";
+                this.toggleToast();
+                this.repoDeleting = false;
             }
         });
     }

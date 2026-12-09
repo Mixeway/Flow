@@ -42,6 +42,10 @@ class RepositoryFindingsTest {
     @Autowired
     private RepositoryListController controller;
     @Autowired
+    private TeamFindingsController teamFindings;
+    @Autowired
+    private CloudFindingsController cloudFindings;
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Test
@@ -193,5 +197,34 @@ class RepositoryFindingsTest {
 
         assertEquals(Set.of("Secret matched by rule curl-auth-header", "Secret matched by rule private-key",
                 "Unnamed gitlab scanner finding"), names);
+    }
+
+    @Test
+    void aTeamListsTheDefaultBranchFindingsOfItsRepositories() {
+        Long teamId = jdbcTemplate.queryForObject("SELECT team_id FROM coderepo WHERE id = ?", Long.class, TEAM_B_REPO);
+
+        List<RepositoryFinding> findings = teamFindings.findings(manager, teamId);
+
+        assertFalse(findings.isEmpty());
+        assertEquals(findings.stream()
+                .sorted(Comparator.comparingDouble(RepositoryFinding::priority).reversed().thenComparingLong(RepositoryFinding::id))
+                .toList(), findings);
+        Long expected = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM finding f JOIN coderepo cr ON cr.id = f.coderepo_id
+                 WHERE cr.team_id = ? AND f.coderepo_branch_id = cr.default_branch_id
+                """, Long.class, teamId);
+        assertEquals(expected, (long) findings.size());
+        assertTrue(findings.stream().allMatch(finding -> finding.assetId() > 0 && finding.assetName() != null));
+        assertEquals(findings.get(0).id(), teamFindings.finding(manager, teamId, findings.get(0).id()).finding().id());
+
+        ResponseStatusException hidden = assertThrows(ResponseStatusException.class, () -> teamFindings.findings(user, teamId));
+        assertEquals(HttpStatus.NOT_FOUND, hidden.getStatusCode());
+    }
+
+    @Test
+    void anUnknownCloudSubscriptionIsNotFound() {
+        ResponseStatusException missing = assertThrows(ResponseStatusException.class,
+                () -> cloudFindings.findings(admin, 9_999_999L));
+        assertEquals(HttpStatus.NOT_FOUND, missing.getStatusCode());
     }
 }

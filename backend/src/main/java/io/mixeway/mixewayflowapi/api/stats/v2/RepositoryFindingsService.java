@@ -37,12 +37,14 @@ class RepositoryFindingsService {
      * @param priority       severity weight × 2 when exploitable × 1.5 when past the SLA × the criticality of the
      *                       repository; 0 when not open. The open findings' priorities add up to the risk of the
      *                       repository on the dashboard.
+     * @param assetId        the repository, or the cloud subscription, the finding belongs to
+     * @param assetName      that repository's or subscription's name
      */
     record RepositoryFinding(long id, String name, String location, String source, String severity, String status,
                              LocalDateTime firstSeen, LocalDateTime lastSeen, String jiraTicketKey,
                              LocalDate suppressedUntil, String suppressedReason, String aiGrade, Double aiConfidence,
                              boolean exploitExists, Double epssPercentile, boolean exploitable, List<Integer> cwes,
-                             LocalDateTime slaDue, double priority) {
+                             LocalDateTime slaDue, double priority, long assetId, String assetName) {
     }
 
     /**
@@ -82,8 +84,21 @@ class RepositoryFindingsService {
         MapSqlParameterSource params = query.params()
                 .addValue("repoId", repoId)
                 .addValue("branchId", branchId);
-        return jdbcTemplate.query(rowSql(query, "f.coderepo_branch_id = COALESCE(CAST(:branchId AS BIGINT), cr.default_branch_id)")
-                + " ORDER BY priority DESC, f.id", params, RepositoryFindingsService::row);
+        String where = "WHERE f.coderepo_id = :repoId AND f.coderepo_branch_id = COALESCE(CAST(:branchId AS BIGINT), cr.default_branch_id)";
+        return jdbcTemplate.query(rowSql(query, where) + " ORDER BY priority DESC, f.id", params, RepositoryFindingsService::row);
+    }
+
+    /**
+     * The findings of every repository or subscription in the query, the highest priority first.
+     * Code findings are the default branch of each repository, the same ones the statistics count.
+     * An empty scope (a team with no repositories, a filter the user may not see) is an empty list.
+     */
+    List<RepositoryFinding> findings(StatsQuery query) {
+        if (query.isEmpty()) {
+            return List.of();
+        }
+        return jdbcTemplate.query(rowSql(query, query.findingWhere()) + " ORDER BY priority DESC, f.id",
+                query.params(), RepositoryFindingsService::row);
     }
 
     /**
@@ -94,21 +109,36 @@ class RepositoryFindingsService {
         MapSqlParameterSource params = query.params()
                 .addValue("repoId", repoId)
                 .addValue("findingId", findingId);
-        RepositoryFinding finding = jdbcTemplate.query(rowSql(query, "f.id = :findingId"), params, RepositoryFindingsService::row)
-                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-
-        return detailsOf(query, finding, params);
+        String where = "WHERE f.coderepo_id = :repoId AND f.id = :findingId";
+        return details(query, params, where);
     }
 
-    private FindingDetails detailsOf(StatsQuery query, RepositoryFinding finding, MapSqlParameterSource params) {
+    /**
+     * One finding of an asset in the query. The list shows the default branch only; a link to the same finding on
+     * another branch of those assets still opens. A finding of an asset outside the query is not found.
+     */
+    FindingDetails details(StatsQuery query, long findingId) {
+        if (query.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        MapSqlParameterSource params = query.params().addValue("findingId", findingId);
+        return details(query, params, query.findingWhereOnEveryBranch() + " AND f.id = :findingId");
+    }
+
+    private FindingDetails details(StatsQuery query, MapSqlParameterSource params, String where) {
+        RepositoryFinding finding = jdbcTemplate.query(rowSql(query, where), params, RepositoryFindingsService::row)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        return detailsOf(query, finding, params, where);
+    }
+
+    private FindingDetails detailsOf(StatsQuery query, RepositoryFinding finding, MapSqlParameterSource params, String where) {
         return jdbcTemplate.queryForObject("""
             SELECT v.description, v.recommendation, v.ref, v.vector, f.explanation, f.ai_verification_grade,
                    f.ai_verification_reasoning, f.ai_verification_recommendation, c.groupid, c.name AS component_name,
                    c.version, cr.criticality, sla.days AS sla_days
             """ + query.findingFrom() + """
               LEFT JOIN component c ON c.id = f.component_id
-             WHERE f.id = :findingId AND f.coderepo_id = :repoId
-            """, params, (rs, row) -> {
+             """ + where, params, (rs, row) -> {
             String grade = rs.getString("ai_verification_grade");
             boolean verified = grade != null && !"NOT_VERIFIED".equals(grade);
             Integer slaDays = rs.getInt("sla_days");
@@ -173,8 +203,8 @@ class RepositoryFindingsService {
             + FindingSql.SECRET_RULE + " IS NOT NULL THEN '" + FindingSql.SECRET_RULE_PREFIX + "' || " + FindingSql.SECRET_RULE
             + " ELSE 'Unnamed ' || replace(lower(f.source), '_', ' ') || ' finding' END)";
 
-    /** The row of a finding of the repository {@code :repoId}, as the list shows it. */
-    private static String rowSql(StatsQuery query, String condition) {
+    /** One finding row. {@code whereClause} starts with {@code WHERE} and may use the aliases of {@link StatsQuery#findingFrom()}. */
+    private static String rowSql(StatsQuery query, String whereClause) {
         return """
             SELECT f.id, %s AS name, f.location, f.source, f.severity, f.status, f.inserted_date,
                    COALESCE(f.last_seen_at, f.updated_date) AS last_seen, f.jira_ticket_key, f.suppressed_until,
@@ -184,11 +214,12 @@ class RepositoryFindingsService {
                    %s AS exploitable,
                    CASE WHEN %s THEN %s END AS sla_due,
                    CASE WHEN %s THEN %s ELSE 0 END AS priority,
-                   ARRAY(SELECT vc.cwe_id FROM vulnerability_cwe vc WHERE vc.vulnerability_id = v.id ORDER BY vc.cwe_id) AS cwes
+                   ARRAY(SELECT vc.cwe_id FROM vulnerability_cwe vc WHERE vc.vulnerability_id = v.id ORDER BY vc.cwe_id) AS cwes,
+                   cr.id AS asset_id, cr.name AS asset_name
               %s
-             WHERE f.coderepo_id = :repoId AND %s
+             %s
             """.formatted(DISPLAY_NAME, StatsSql.EXPLOITABLE, StatsSql.OPEN, StatsSql.SLA_DUE, StatsSql.OPEN, StatsSql.RISK,
-                query.findingFrom(), condition);
+                query.findingFrom(), whereClause);
     }
 
     private static RepositoryFinding row(ResultSet rs, int row) throws SQLException {
@@ -202,7 +233,8 @@ class RepositoryFindingsService {
                 rs.getBoolean("exploit_exists"),
                 nullableDouble(rs.getDouble("epss_percentile"), rs.wasNull()),
                 rs.getBoolean("exploitable"), integers(rs.getArray("cwes")),
-                StatsSql.dateTime(rs, "sla_due"), Math.round(rs.getDouble("priority") * 100) / 100.0);
+                StatsSql.dateTime(rs, "sla_due"), Math.round(rs.getDouble("priority") * 100) / 100.0,
+                rs.getLong("asset_id"), rs.getString("asset_name"));
     }
 
     private static String blankToNull(String value) {

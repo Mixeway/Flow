@@ -3,7 +3,7 @@
         <c-card class="admin-card">
             <c-card-body>
                 <c-tabs [activeItemKey]="0">
-                    <c-tabs-list variant="underline-border" class="border-bottom">
+                    <c-tabs-list variant="underline-border" class="settings-tabs border-bottom">
                         <button cTab [itemKey]="0" class="d-flex align-items-center">
                             <svg cIcon name="cil-bug" class="me-2"></svg> Scanner Configurations
                         </button>
@@ -21,6 +21,9 @@
                         </button>
                         <button cTab [itemKey]="6" class="d-flex align-items-center">
                             <svg cIcon name="cil-lock-locked" class="me-2"></svg> Inactive Tokens
+                        </button>
+                        <button cTab [itemKey]="7" class="d-flex align-items-center">
+                            <svg cIcon name="cil-folder" class="me-2"></svg> Repository Management
                         </button>
                         <button cTab [itemKey]="4" class="d-flex align-items-center">
                             <svg cIcon name="cil-settings" class="me-2"></svg> Other
@@ -427,11 +430,11 @@
                             </div>
                         </c-tab-panel>
 
-                        <c-tab-panel class="p-4" [itemKey]="4">
+                        <c-tab-panel class="p-4" [itemKey]="7">
                             <div class="config-section p-4 mb-4 rounded shadow-sm">
-                                <h4 class="mb-3 section-title">Repository Access Token Update (Admin)</h4>
+                                <h4 class="mb-3 section-title">Repository Management</h4>
                                 <p class="text-muted mb-3">
-                                    Search by repository URL, repository name, or team name. Update token for one or many repositories at once.
+                                    Search by repository URL, repository name, or team name. Update the access token or delete one or many repositories at once.
                                 </p>
 
                                 <div class="row g-3 align-items-end mb-3">
@@ -505,15 +508,26 @@
                                     </table>
                                 </div>
 
-                                <button
-                                        cButton
-                                        color="primary"
-                                        class="mt-3"
-                                        [disabled]="repoTokenSaving"
-                                        (click)="saveRepoTokenForSelected()">
-                                    {{ repoTokenSaving ? 'Updating token...' : 'Update token for selected repositories' }}
-                                </button>
+                                <div class="mt-3 d-flex gap-2">
+                                    <button
+                                            cButton
+                                            color="primary"
+                                            [disabled]="repoTokenSaving || repoDeleting"
+                                            (click)="saveRepoTokenForSelected()">
+                                        {{ repoTokenSaving ? 'Updating token...' : 'Update token for selected repositories' }}
+                                    </button>
+                                    <button
+                                            cButton
+                                            color="danger"
+                                            [disabled]="repoTokenSaving || repoDeleting || !selectedRepoTokenIds.length"
+                                            (click)="openDeleteReposModal()">
+                                        Delete selected repositories
+                                    </button>
+                                </div>
                             </div>
+                        </c-tab-panel>
+
+                        <c-tab-panel class="p-4" [itemKey]="4">
                             <!-- Remediation SLA -->
                             <div class="config-section p-4 mb-4 rounded shadow-sm">
                                 <h4 class="mb-1 section-title">Remediation SLA</h4>
@@ -969,6 +983,35 @@
     <c-modal-footer>
         <button cButton color="secondary" (click)="detailsModalVisible = false">
             Close
+        </button>
+    </c-modal-footer>
+</c-modal>
+
+<c-modal alignment="center" [visible]="deleteReposModalVisible" (visibleChange)="deleteReposModalVisible = $event">
+    <c-modal-header>
+        <h5 cModalTitle>Confirm repository deletion</h5>
+        <button (click)="closeDeleteReposModal()" cButtonClose></button>
+    </c-modal-header>
+    <c-modal-body>
+        <div class="alert alert-warning mb-3">
+            <p class="mb-2">
+                You are about to delete <strong>{{ selectedRepoTokenIds.length }}</strong>
+                {{ selectedRepoTokenIds.length === 1 ? 'repository' : 'repositories' }}.
+                Findings, scan history and comments go with them. This cannot be undone.
+            </p>
+            <p class="mb-0">Type "accept" to confirm.</p>
+        </div>
+        <input type="text"
+               class="form-control"
+               [(ngModel)]="deleteReposConfirmationText"
+               placeholder="Type 'accept' to confirm">
+    </c-modal-body>
+    <c-modal-footer>
+        <button cButton color="secondary" (click)="closeDeleteReposModal()">Cancel</button>
+        <button cButton color="danger"
+                [disabled]="deleteReposConfirmationText !== 'accept' || repoDeleting"
+                (click)="deleteSelectedRepos()">
+            {{ repoDeleting ? 'Deleting...' : 'Delete repositories' }}
         </button>
     </c-modal-footer>
 </c-modal>

@@ -4,6 +4,7 @@ import io.mixeway.mixewayflowapi.api.coderepo.dto.DailyFindings;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepoFindingStats;
 
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
@@ -74,6 +75,10 @@ public interface CodeRepoFindingStatsRepository extends CrudRepository<CodeRepoF
     List<CodeRepoFindingStats> findByCodeRepoOrderByDateInsertedDesc(CodeRepo codeRepo);
 
     void deleteByCodeRepo(CodeRepo codeRepo);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM CodeRepoFindingStats s WHERE s.codeRepo.id = :repoId")
+    void deleteByCodeRepoId(@Param("repoId") Long repoId);
 
     /** Snapshots of the given repositories taken after the date, oldest first. */
     @Query("SELECT s FROM CodeRepoFindingStats s WHERE s.codeRepo.id IN :repoIds AND s.dateInserted > :after ORDER BY s.dateInserted")

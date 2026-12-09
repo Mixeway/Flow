@@ -4,6 +4,7 @@ import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepoBranch;
 import io.mixeway.mixewayflowapi.db.entity.ScanInfo;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
@@ -24,6 +25,10 @@ public interface ScanInfoRepository extends CrudRepository<ScanInfo, Long> {
     long countByCodeRepo_IdInAndInsertedDateAfter(Collection<Long> repoIds, LocalDateTime after);
     boolean existsByCodeRepoBranch(CodeRepoBranch codeRepoBranch);
     void deleteByCodeRepo(CodeRepo codeRepo);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM ScanInfo s WHERE s.codeRepo.id = :repoId")
+    void deleteByCodeRepoId(@Param("repoId") Long repoId);
 
     /**
      * Snapshots of the commits that were really scanned on the branch, newest first. Leaves out the

@@ -51,4 +51,22 @@ export class RepositoryListService {
   finding(repoId: number, findingId: number): Observable<FindingDetails> {
     return this.http.get<FindingDetails>(`${this.baseUrl}/${repoId}/findings/${findingId}`, { withCredentials: true });
   }
+
+  /** Default-branch findings of a team's repositories, the highest priority first. */
+  teamFindings(teamId: number): Observable<RepositoryFinding[]> {
+    return this.http.get<RepositoryFinding[]>(`${environment.backendUrl}/api/v2/teams/${teamId}/findings`, { withCredentials: true });
+  }
+
+  teamFinding(teamId: number, findingId: number): Observable<FindingDetails> {
+    return this.http.get<FindingDetails>(`${environment.backendUrl}/api/v2/teams/${teamId}/findings/${findingId}`, { withCredentials: true });
+  }
+
+  /** Scanner findings and issues of one cloud subscription, the highest priority first. */
+  cloudFindings(subscriptionId: number): Observable<RepositoryFinding[]> {
+    return this.http.get<RepositoryFinding[]>(`${environment.backendUrl}/api/v2/cloud-subscriptions/${subscriptionId}/findings`, { withCredentials: true });
+  }
+
+  cloudFinding(subscriptionId: number, findingId: number): Observable<FindingDetails> {
+    return this.http.get<FindingDetails>(`${environment.backendUrl}/api/v2/cloud-subscriptions/${subscriptionId}/findings/${findingId}`, { withCredentials: true });
+  }
 }

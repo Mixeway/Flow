@@ -1,409 +1,149 @@
-<div class="cloud-subscription-container">
-    <!-- Header Section with Info and Summary -->
-    <div class="header-section">
-        <c-row class="align-items-stretch">
-            <c-col [lg]="6" [md]="6">
-                <div class="h-100">
-                    <app-cloud-subscription-info class="h-100 d-flex flex-column"
-                        [cloudSubscriptionData]="cloudSubscriptionData"
-                        [scanRunning]="scanRunning"
-                        [userRole]="userRole"
-                        (runScanEvent)="runScan()"
-                        (openChangeTeamModalEvent)="openChangeTeamModal()"
-                ></app-cloud-subscription-info>
-                </div>
-            </c-col>
-
-            <c-col [lg]="6" [md]="6">
-                <div class="h-100">
-                    <c-card class="h-100 d-flex flex-column flex-grow-1 justify-content-center">
-                        <c-card-header>
-                            <strong>Findings vs Issues Distribution</strong>
-                        </c-card-header>
-                        <c-card-body class="d-flex flex-column flex-grow-1 justify-content-center">
-                            <c-progress class="mb-3">
-                                <c-progress-bar
-                                        [value]="findingsPercentage"
-                                        class="findings-bar"
-                                        textWhite
-                                >
-                                    {{ findingsPercentage }}%
-                                </c-progress-bar>
-                                <c-progress-bar
-                                        [value]="issuesPercentage"
-                                        class="issues-bar"
-                                        textWhite
-                                >
-                                    {{ issuesPercentage }}%
-                                </c-progress-bar>
-                            </c-progress>
-
-                            <div class="text-center mt-2">
-                                <strong>Findings:</strong> {{ findingsPercentage }}% &nbsp; | &nbsp;
-                                <strong>Issues:</strong> {{ issuesPercentage }}%
-                            </div>
-                        </c-card-body>
-                    </c-card>
-                </div>
-            </c-col>
-        </c-row>
-
-        <c-row>
-            <!-- Cloud Vulnerability Summary Component -->
-            <c-col [lg]="12" [md]="12">
-                <app-cloud-vulnerability-summary
-                        [counts]="counts"
-                ></app-cloud-vulnerability-summary>
-            </c-col>
-        </c-row>
+<c-card class="asset-header">
+    <div class="asset-header-top">
+        <div class="asset-identity">
+            <div class="asset-title-row">
+                <h2 class="asset-title">{{ cloudSubscriptionData?.external_project_name || cloudSubscriptionData?.name || 'Cloud subscription' }}</h2>
+                <span class="scan-status" *ngIf="scanRunning">
+                    <c-spinner size="sm"></c-spinner>
+                    <span>Scanning</span>
+                </span>
+            </div>
+            <div class="asset-meta-row">
+                <a *ngIf="cloudSubscriptionData?.team?.id" class="asset-link" [routerLink]="['/show-team', cloudSubscriptionData.team.id]">{{ cloudSubscriptionData.team.name }}</a>
+                <span *ngIf="cloudSubscriptionData?.name">{{ cloudSubscriptionData.name }}</span>
+                <span *ngIf="cloudSubscriptionData?.insertedDate">Added {{ cloudSubscriptionData.insertedDate | date:'mediumDate' }}</span>
+            </div>
+            <p class="asset-hint">Scanner findings and issues of this subscription, the same list a repository uses.</p>
+        </div>
+        <div class="d-flex align-items-center gap-2" *ngIf="userRole === 'ADMIN' || userRole === 'TEAM_MANAGER'">
+            <button *ngIf="!scanRunning" cButton color="primary" size="sm" (click)="runScan()">
+                <svg cIcon name="cil-media-play" class="me-1"></svg>
+                Scan
+            </button>
+            <button cButton color="secondary" variant="outline" size="sm" (click)="openChangeTeamModal()">
+                <svg cIcon name="cil-people" class="me-1"></svg>
+                Change team
+            </button>
+        </div>
     </div>
+    <app-asset-glance [subscriptionId]="+id" [mttrDays]="assetStats?.mttrDays ?? null" [lastScan]="lastScanIso"
+                      [refresh]="findingsVersion" (focus)="onFocus($event)"></app-asset-glance>
+</c-card>
 
-    <!-- Main Content with Tabs -->
+<div class="repo-tabs-container">
     <c-card>
-        <c-tabs>
+        <c-tabs [activeItemKey]="activeTab" (activeItemKeyChange)="onTabChange($event)">
             <c-tabs-list variant="underline-border">
                 <button cTab [itemKey]="0">
                     <svg cIcon name="cil-bug" class="me-2"></svg>
-                    Vulnerabilities
+                    Findings
                 </button>
                 <button cTab [itemKey]="1">
-                    <svg cIcon name="cil-shield-alt" class="me-2"></svg>
-                    Issues
+                    <svg cIcon name="cil-chart-line" class="me-2"></svg>
+                    Overview
                 </button>
                 <button cTab [itemKey]="2">
-                    <svg cIcon name="cil-chart-line" class="me-2"></svg>
-                    Statistics & Trends
-                </button>
-                <button cTab [itemKey]="3">
                     <svg cIcon name="cil-magnifying-glass" class="me-2"></svg>
                     Scan History
                 </button>
-                <button cTab [itemKey]="4">
-                    <svg cIcon name="cil-burn" class="me-2"></svg>
-                    Notifications
-                </button>
-                <button cTab [itemKey]="5">
-                    <svg cIcon name="cil-info" class="me-2"></svg>
-                    Additional Info
-                </button>
             </c-tabs-list>
-
             <c-tabs-content>
-                <!-- Vulnerabilities Tab -->
-                <c-tab-panel class="p-3" [itemKey]="0">
-                    <app-cloud-vulnerabilities-table
-                            [filteredVulns]="filteredVulns"
-                            [vulnerabilitiesLoading]="vulnerabilitiesLoading"
-                            [vulnerabilitiesLimit]="vulnerabilitiesLimit"
-                            [showRemoved]="showRemoved"
-                            [sourceType]="'CLOUD_SCANNER'"
-                            (updateFilterNameEvent)="updateFilterName($event)"
-                            (updateFilterLocationEvent)="updateFilterLocation($event)"
-                            (updateFilterStatusEvent)="updateFilterStatus($event)"
-                            (updateFilterSeverityEvent)="updateFilterSeverity($event)"
-                            (toggleShowRemovedEvent)="toggleShowRemoved($event)"
-                            (viewVulnerabilityDetailsEvent)="viewVulnerabilityDetails($event)"
-                            (vulnerabilitiesLimitChange)="vulnerabilitiesLimit = $event"
-                            (clearVulnFiltersEvent)="clearVulnFilters()"
-                    ></app-cloud-vulnerabilities-table>
+                <c-tab-panel class="tab-content-panel" [itemKey]="0">
+                    <app-repository-findings
+                            *ngIf="id"
+                            scope="cloud"
+                            [scopeId]="+id"
+                            [allowSuppress]="false"
+                            [refresh]="findingsVersion"
+                            [paused]="detailsModal"
+                            (open)="onViewFindingGroup($event)">
+                    </app-repository-findings>
                 </c-tab-panel>
-
-                <!-- Issues Tab -->
-                <c-tab-panel class="p-3" [itemKey]="1">
-                    <app-cloud-vulnerabilities-table
-                            [filteredIssues]="filteredIssues"
-                            [vulnerabilitiesLoading]="issuesLoading"
-                            [vulnerabilitiesLimit]="issuesLimit"
-                            [showIssuesRemoved]="showIssuesRemoved"
-                            [sourceType]="'CLOUD_ISSUE'"
-                            (updateIssuesFilterNameEvent)="updateIssuesFilterName($event)"
-                            (updateIssuesFilterLocationEvent)="updateIssuesFilterLocation($event)"
-                            (updateIssuesFilterStatusEvent)="updateIssuesFilterStatus($event)"
-                            (updateIssuesFilterSeverityEvent)="updateIssuesFilterSeverity($event)"
-                            (toggleShowIssuesRemovedEvent)="toggleShowIssuesRemoved($event)"
-                            (viewVulnerabilityDetailsEvent)="viewIssueDetails($event)"
-                            (vulnerabilitiesLimitChange)="vulnerabilitiesLimit = $event"
-                            (clearIssuesFiltersEvent)="clearIssuesFilters()"
-                    ></app-cloud-vulnerabilities-table>
+                <c-tab-panel class="tab-content-panel" [itemKey]="1">
+                    <app-repository-overview *ngIf="id && visitedTabs.has(1)" [subscriptionId]="+id"
+                                             [refresh]="findingsVersion"></app-repository-overview>
                 </c-tab-panel>
-
-                <!-- Statistics and Trends Tab -->
-                <c-tab-panel class="p-3" [itemKey]="2">
-                    <div class="statistics-container">
-                        <!-- Trend Chart -->
-                        <c-card class="trend-chart-card mb-4">
-                            <c-card-header class="d-flex justify-content-between align-items-center">
-                                <h5 class="mb-0">Vulnerability Trend - Cloud Subscription</h5>
-                                <button cButton color="light" variant="ghost" class="refresh-btn" (click)="refreshData()" [cTooltip]="'Refresh data'">
-                                    <svg cIcon name="cil-sync"></svg>
-                                </button>
-                            </c-card-header>
-                            <c-card-body>
-                                <c-chart type="line" [data]="chartLineData" [options]="options2"></c-chart>
-                            </c-card-body>
-                        </c-card>
-
-                        <!-- Stats Metrics -->
-                        <div class="stats-metrics-container">
-                            <c-row>
-                                <c-col [md]="4" [sm]="12" class="mb-4">
-                                    <div class="metric-card opened-findings">
-                                        <div class="metric-icon">
-                                            <svg cIcon name="cilChartLine" height="36"></svg>
-                                        </div>
-                                        <div class="metric-content">
-                                            <h6 class="metric-title">Opened Findings</h6>
-                                            <div class="metric-value">{{ getLastOpenedFindings() === 0 ? 'None' : getLastOpenedFindings() }}</div>
-                                            <c-progress class="metric-progress" thin [value]="75" color="info"></c-progress>
-                                        </div>
-                                    </div>
-                                </c-col>
-
-                                <c-col [md]="4" [sm]="12" class="mb-4">
-                                    <div class="metric-card closed-findings">
-                                        <div class="metric-icon">
-                                            <svg cIcon name="cilInput" height="36"></svg>
-                                        </div>
-                                        <div class="metric-content">
-                                            <h6 class="metric-title">Closed Findings</h6>
-                                            <div class="metric-value">{{ getLastRemovedFinding() === 0 ? 'None' : getLastRemovedFinding() }}</div>
-                                            <c-progress class="metric-progress" thin [value]="75" color="success"></c-progress>
-                                        </div>
-                                    </div>
-                                </c-col>
-
-                                <c-col [md]="4" [sm]="12" class="mb-4">
-                                    <div class="metric-card fix-time">
-                                        <div class="metric-icon">
-                                            <svg cIcon name="cilClock" height="36"></svg>
-                                        </div>
-                                        <div class="metric-content">
-                                            <h6 class="metric-title">Time to Fix</h6>
-                                            <div class="metric-value">{{ getLastFixTime() === 0 ? 'Unknown' : getLastFixTime() }} <span class="metric-unit">days</span></div>
-                                            <c-progress class="metric-progress" thin [value]="65" color="danger"></c-progress>
-                                        </div>
-                                    </div>
-                                </c-col>
-                            </c-row>
-                        </div>
-                    </div>
-                </c-tab-panel>
-
-                <!-- Scan Info Tab -->
-                <c-tab-panel class="p-3" [itemKey]="3">
-                    <c-card class="scan-info-card">
+                <c-tab-panel class="tab-content-panel" [itemKey]="2">
+                    <c-card class="scan-info-card" *ngIf="visitedTabs.has(2)">
                         <c-card-header>
                             <h5 class="mb-0">Scan History</h5>
                         </c-card-header>
                         <c-card-body>
-                            <!-- Loading State -->
-                            <div
-                                    *ngIf="cloudScanInfosLoading"
-                                    class="loading-container"
-                            >
+                            <div *ngIf="cloudScanInfosLoading" class="loading-container">
                                 <c-spinner color="primary"></c-spinner>
                                 <span class="loading-text">Loading scan history...</span>
                             </div>
-
-                            <!-- Content when data is loaded -->
-                            <div *ngIf="!cloudScanInfosLoading" class="scan-content">
-                                <ngx-datatable
-                                        class="bootstrap scan-datatable"
-                                        [rows]="cloudScanInfos"
-                                        [columnMode]="'force'"
-                                        [footerHeight]="50"
-                                        [headerHeight]="50"
-                                        [rowHeight]="'auto'"
-                                        [limit]="cloudScanInfoLimit"
-                                        [sorts]="[{prop: 'insertedDate', dir: 'desc'}]"
-                                >
-                                    <!-- Scan Date Column -->
-                                    <ngx-datatable-column
-                                            name="Scan Date"
-                                            prop="insertedDate"
-                                            [width]="200"
-                                            [sortable]="true"
-                                    >
-                                        <ng-template
-                                                ngx-datatable-cell-template
-                                                let-row="row"
-                                        >
-                                            <div class="date-display">
-                                                <svg cIcon name="cil-calendar" class="me-2"></svg>
-                                                {{ row.insertedDate | date:'medium' }}
-                                            </div>
-                                        </ng-template>
-                                    </ngx-datatable-column>
-
-                                    <!-- Findings Column -->
-                                    <ngx-datatable-column
-                                            name="Findings"
-                                            [sortable]="false"
-                                    >
-                                        <ng-template
-                                                ngx-datatable-cell-template
-                                                let-row="row"
-                                        >
-                                            <div class="findings-display">
-                                                <div class="finding-category">
-                                                    <span class="category-label">Critical:</span>
-                                                    <c-badge color="danger" class="finding-badge">{{ row.criticalFindings }}</c-badge>
-                                                </div>
-
-                                                <div *ngIf="row.highFindings !== undefined" class="finding-category">
-                                                    <span class="category-label">High:</span>
-                                                    <c-badge color="warning" class="finding-badge">{{ row.highFindings }}</c-badge>
-                                                </div>
-                                            </div>
-                                        </ng-template>
-                                    </ngx-datatable-column>
-
-                                    <!-- Actions Column -->
-                                    <ngx-datatable-column
-                                            name="Actions"
-                                            [width]="100"
-                                            [sortable]="false"
-                                            [ngClass]="{ 'datatable-column': true, 'centered-column': true }"
-                                    >
-                                        <ng-template
-                                                ngx-datatable-cell-template
-                                                let-row="row"
-                                        >
-                                            <button
-                                                    cButton
-                                                    color="primary"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    class="action-btn"
-                                                    [cTooltip]="'View scan details'"
-                                            >
-                                                <svg cIcon name="cil-magnifying-glass"></svg>
-                                            </button>
-                                        </ng-template>
-                                    </ngx-datatable-column>
-                                </ngx-datatable>
-
-                                <!-- Empty state for no results -->
-                                <div *ngIf="cloudScanInfos.length === 0" class="empty-state">
-                                    <svg cIcon name="cil-history" width="48" height="48"></svg>
-                                    <h5>No scan history</h5>
-                                    <p>No scans have been performed on this cloud subscription yet.</p>
-                                </div>
-                            </div>
+                            <ngx-datatable *ngIf="!cloudScanInfosLoading"
+                                    class="bootstrap scan-datatable"
+                                    [rows]="cloudScanInfos"
+                                    [columnMode]="'force'"
+                                    [footerHeight]="50"
+                                    [headerHeight]="50"
+                                    [rowHeight]="'auto'"
+                                    [limit]="cloudScanInfoLimit"
+                                    [sorts]="[{prop: 'insertedDate', dir: 'desc'}]">
+                                <ngx-datatable-column name="Scan Date" prop="insertedDate" [width]="220">
+                                    <ng-template ngx-datatable-cell-template let-row="row">
+                                        {{ row.insertedDate | date:'medium' }}
+                                    </ng-template>
+                                </ngx-datatable-column>
+                                <ngx-datatable-column name="Critical" prop="criticalFindings" [width]="120"></ngx-datatable-column>
+                                <ngx-datatable-column name="High" prop="highFindings" [width]="120"></ngx-datatable-column>
+                            </ngx-datatable>
                         </c-card-body>
                     </c-card>
-                </c-tab-panel>
-
-                <!-- Notifications Tab -->
-                <c-tab-panel class="p-3" [itemKey]="4">
-                    <c-alert color="primary" class="d-flex align-items-center">
-                        <svg
-                                cIcon
-                                name="cil-info"
-                                class="flex-shrink-0 me-2"
-                                width="24"
-                                height="24"
-                        ></svg>
-                        <div>
-                            This part will be developed in next releases. In this section You will discover
-                            information about notification
-                        </div>
-                    </c-alert>
-                </c-tab-panel>
-
-                <!-- Additional Infos Tab -->
-                <c-tab-panel class="p-3" [itemKey]="5">
-                    <c-alert color="primary" class="d-flex align-items-center">
-                        <svg
-                                cIcon
-                                name="cil-info"
-                                class="flex-shrink-0 me-2"
-                                width="24"
-                                height="24"
-                        ></svg>
-                        <div>
-                            This part will be developed in next releases. In this section You will discover
-                            information about how to integrate MixewayFlow for this repo into CICD smoothly
-                        </div>
-                    </c-alert>
                 </c-tab-panel>
             </c-tabs-content>
         </c-tabs>
     </c-card>
 </div>
 
-<!-- Cloud Vulnerability Details Modal -->
-<app-cloud-vulnerability-details
+<app-vulnerability-details
         [detailsModal]="detailsModal"
         [selectedRowId]="selectedRowId"
-        [singleVuln]="singleVuln"
+        [details]="findingDetails"
+        [allowSuppress]="false"
         [isAddingComment]="isAddingComment"
         [newComment]="newComment"
+        [repoId]="id"
+        [group]="selectedGroup"
+        [groupIndex]="selectedGroupIndex"
+        [groupCount]="findingGroups.length"
+        (navigateGroupEvent)="onNavigateGroup($event)"
+        (selectInstanceEvent)="onSelectGroupInstance($event)"
         (handleDetailsModalEvent)="handleDetailsModal($event)"
         (closeModalEvent)="closeModal()"
         (addCommentEvent)="addComment()"
-        (newCommentChange)="newComment = $event"
-></app-cloud-vulnerability-details>
+        (newCommentChange)="newComment = $event">
+</app-vulnerability-details>
 
-<!-- Toast Notifications -->
 <c-toaster [placement]="position" class="p-3" position="fixed">
-    <c-toast
-            [color]="toastStatus"
-            (visibleChange)="onVisibleChange($event)"
-            [visible]="visible">
-        <c-toast-header>
-            Finding management
-        </c-toast-header>
-        <c-toast-body>
-            <p>{{ toastMessage }}</p>
-        </c-toast-body>
+    <c-toast [color]="toastStatus" (visibleChange)="onVisibleChange($event)" [visible]="visible">
+        <c-toast-header>Finding management</c-toast-header>
+        <c-toast-body><p>{{ toastMessage }}</p></c-toast-body>
     </c-toast>
 </c-toaster>
 
-<!-- Add Change Team Modal -->
-<c-modal size="lg"
-         id="changeTeamModal"
-         alignment="center"
-         [visible]="changeTeamModalVisible"
-         (visibleChange)="changeTeamModalVisible = $event">
+<c-modal size="lg" alignment="center" [visible]="changeTeamModalVisible" (visibleChange)="changeTeamModalVisible = $event">
     <c-modal-header>
         <h5 cModalTitle>Change Team</h5>
     </c-modal-header>
     <c-modal-body>
         <div class="mb-3">
             <label cLabel for="newTeamSelect">Select New Team</label>
-            <select id="newTeamSelect"
-                    class="form-select"
-                    [(ngModel)]="selectedNewTeamId">
+            <select id="newTeamSelect" class="form-select" [(ngModel)]="selectedNewTeamId">
                 <option [ngValue]="null">Choose a team...</option>
-                <option *ngFor="let team of availableTeams"
-                        [ngValue]="team.id">
-                    {{ team.name }}
-                </option>
+                <option *ngFor="let team of availableTeams" [ngValue]="team.id">{{ team.name }}</option>
             </select>
         </div>
     </c-modal-body>
     <c-modal-footer>
-        <button (click)="closeChangeTeamModal()"
-                cButton
-                color="secondary">
-            Close
-        </button>
-        <button (click)="confirmTeamChange()"
-                cButton
-                color="primary"
-                [disabled]="!selectedNewTeamId">
-            Change Team
-        </button>
+        <button (click)="closeChangeTeamModal()" cButton color="secondary">Close</button>
+        <button (click)="confirmTeamChange()" cButton color="primary" [disabled]="!selectedNewTeamId">Change Team</button>
     </c-modal-footer>
 </c-modal>
 
-<!-- Add Confirmation Modal -->
-<c-modal size="lg"
-         id="confirmationModal"
-         alignment="center"
-         [visible]="confirmationModalVisible"
-         (visibleChange)="confirmationModalVisible = $event">
+<c-modal size="lg" alignment="center" [visible]="confirmationModalVisible" (visibleChange)="confirmationModalVisible = $event">
     <c-modal-header>
         <h5 cModalTitle>Confirm Team Change</h5>
     </c-modal-header>
@@ -414,23 +154,11 @@
             <p>Please type "accept" to confirm this change:</p>
         </div>
         <div class="mb-3">
-            <input type="text"
-                   class="form-control"
-                   [(ngModel)]="confirmationText"
-                   placeholder="Type 'accept' to confirm">
+            <input type="text" class="form-control" [(ngModel)]="confirmationText" placeholder="Type 'accept' to confirm">
         </div>
     </c-modal-body>
     <c-modal-footer>
-        <button (click)="closeConfirmationModal()"
-                cButton
-                color="secondary">
-            Cancel
-        </button>
-        <button (click)="executeTeamChange()"
-                cButton
-                color="danger"
-                [disabled]="confirmationText !== 'accept'">
-            Change Team
-        </button>
+        <button (click)="closeConfirmationModal()" cButton color="secondary">Cancel</button>
+        <button (click)="executeTeamChange()" cButton color="danger" [disabled]="confirmationText !== 'accept'">Change Team</button>
     </c-modal-footer>
 </c-modal>

@@ -16,9 +16,26 @@
   --primary-color: #321fdb;
 }
 
-// Main component styling
+// Main component styling. Wider than the shared page column, short of the full window.
+:host {
+  display: block;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
 .admin-card {
   margin-bottom: 1.5rem;
+}
+
+// Keep every settings tab, including Other, on one row.
+:host c-tabs-list.settings-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+:host c-tabs-list.settings-tabs > button {
+  white-space: nowrap;
+  padding-inline: 0.75rem;
 }
 
 // Section styling
