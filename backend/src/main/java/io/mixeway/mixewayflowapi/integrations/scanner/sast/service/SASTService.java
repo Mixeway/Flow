@@ -43,6 +43,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class SASTService {
 
     private final CreateFindingService createFindingService;
+    private final CodeScanningAlertService codeScanningAlertService;
     private final CreateAppDataTypeService createAppDataTypeService;
     private final SastFindingVerificationService sastFindingVerificationService;
     private final SastLlmProgress sastLlmProgress;
@@ -110,7 +111,7 @@ public class SASTService {
         if (isEmptyReport(securityReportFile)) {
             log.info("[BearerScanService] Empty Bearer security report (no findings) - [{} / {}]", codeRepo.getRepourl(), codeRepoBranch.getName());
             if (securityResult.exitCode() == 0) {
-                createFindingService.saveFindings(new ArrayList<>(), codeRepoBranch, codeRepo, Finding.Source.SAST, null);
+                saveSastFindings(List.of(), codeRepo, codeRepoBranch);
             } else {
                 log.warn("[BearerScanService] Skipping findings update due to Bearer error (exit code: {}) - [{} / {}]",
                         securityResult.exitCode(), codeRepo.getRepourl(), codeRepoBranch.getName());
@@ -136,7 +137,7 @@ public class SASTService {
                     ? null
                     : objectMapper.readValue(dataflowReportFile, BearerScanDataflow.class);
 
-            createFindingService.saveFindings(createFindingService.mapBearerScanToFindings(bearerScanSecurity, codeRepo, codeRepoBranch), codeRepoBranch, codeRepo, Finding.Source.SAST, null);
+            saveSastFindings(createFindingService.mapBearerScanToFindings(bearerScanSecurity, codeRepo, codeRepoBranch), codeRepo, codeRepoBranch);
 
             if (bearerScanDataflow != null && bearerScanDataflow.getDataTypes() != null) {
                 createAppDataTypeService.getDataTypesForCodeRepo(codeRepo, bearerScanDataflow);
@@ -248,9 +249,7 @@ public class SASTService {
 
         if (persistFindings) {
             log.debug("[BearerScanService] Persisting findings to database for [{} / {}]", codeRepo.getRepourl(), codeRepoBranch.getName());
-            createFindingService.saveFindings(
-                    createFindingService.mapBearerScanToFindings(bearerScanSecurity, codeRepo, codeRepoBranch),
-                    codeRepoBranch, codeRepo, Finding.Source.SAST, null);
+            saveSastFindings(createFindingService.mapBearerScanToFindings(bearerScanSecurity, codeRepo, codeRepoBranch), codeRepo, codeRepoBranch);
 
             if (bearerScanDataflow != null && bearerScanDataflow.getDataTypes() != null) {
                 createAppDataTypeService.getDataTypesForCodeRepo(codeRepo, bearerScanDataflow);
@@ -258,6 +257,13 @@ public class SASTService {
         }
 
         log.debug("[BearerScanService] LLM evaluation completed for [{} / {}]", codeRepo.getRepourl(), codeRepoBranch.getName());
+    }
+
+    /** Bearer's findings plus the branch's code scanning alerts Bearer did not already report. */
+    private void saveSastFindings(List<Finding> flowFindings, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
+        List<Finding> findings = new ArrayList<>(flowFindings);
+        findings.addAll(codeScanningAlertService.findingsMissedByFlow(codeRepo, codeRepoBranch, findings));
+        createFindingService.saveFindings(findings, codeRepoBranch, codeRepo, Finding.Source.SAST, null);
     }
 
     static String ruleIdFromRef(String ref) {

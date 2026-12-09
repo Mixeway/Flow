@@ -14,9 +14,13 @@ import io.mixeway.mixewayflowapi.integrations.scanner.cloud_scanner.dto.CloudIss
 import io.mixeway.mixewayflowapi.integrations.scanner.cloud_scanner.dto.CloudScannerReport;
 import io.mixeway.mixewayflowapi.integrations.scanner.iac.dto.KicsReport;
 import io.mixeway.mixewayflowapi.integrations.scanner.sast.dto.BearerScanSecurity;
+import io.mixeway.mixewayflowapi.integrations.scanner.sast.dto.CodeScanningAlert;
 import io.mixeway.mixewayflowapi.integrations.scanner.sast.dto.Item;
+import io.mixeway.mixewayflowapi.integrations.scanner.sca.dto.DependabotAlert;
 import io.mixeway.mixewayflowapi.integrations.scanner.sca.dto.GrypeReport;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.Secret;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningAlert;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningOccurrence;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
@@ -414,6 +418,49 @@ public class CreateFindingService {
         }).collect(Collectors.toList());
     }
 
+    /**
+     * Secret scanning alerts recorded the way Gitleaks findings are. The explanation ends with the same
+     * fingerprint, {@code commit:path:rule:line}, with the secret type in place of the rule. The secret itself
+     * is not written into the explanation; it only takes part in the fingerprint hash.
+     */
+    @Transactional
+    public List<Finding> mapSecretScanningOccurrencesToFindings(List<SecretScanningOccurrence> occurrences, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
+        List<Finding> findings = new ArrayList<>();
+
+        for (SecretScanningOccurrence occurrence : occurrences) {
+            SecretScanningAlert alert = occurrence.alert();
+            String name = alert.vulnerabilityName();
+            String location = occurrence.location();
+            String file = SecretScanningOccurrence.normalizedPath(occurrence.path());
+            if (name == null || location == null || file == null) {
+                log.warn("[CreateFindingService] Skipping secret scanning alert {} of {} without a type or location",
+                        alert.getNumber(), codeRepo.getName());
+                continue;
+            }
+            Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(name, null, alert.getHtmlUrl(), null, null, null, null, null);
+            String rule = alert.getSecretType() == null ? "" : alert.getSecretType();
+            String commit = occurrence.commitSha() == null ? "" : occurrence.commitSha().trim().toLowerCase();
+            String explanation = "Found Secret in file " + file + ". Full fingerprint: "
+                    + commit + ":" + file + ":" + rule + ":" + occurrence.line();
+            Finding finding = new Finding(
+                    vulnerability,
+                    null,
+                    codeRepoBranch,
+                    codeRepo,
+                    null,
+                    explanation,
+                    location,
+                    Finding.Severity.CRITICAL,
+                    Finding.Source.SECRETS
+            );
+            finding.identifyBy(FindingFingerprint.ofSecret(
+                    SecretScanningOccurrence.normalizedPath(occurrence.path()), alert.getSecretType(), alert.getSecret()));
+            findings.add(finding);
+        }
+
+        return findings;
+    }
+
     public List<Finding> mapKicsReportToFindings(KicsReport kicsReport, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
         return kicsReport.getQueries().stream()
                 .flatMap(query -> query.getFiles().stream()
@@ -662,6 +709,166 @@ public class CreateFindingService {
         }
 
         return findings;
+    }
+
+    /**
+     * Dependabot alerts recorded the way Grype's matches are: the vulnerability named after its CVE, the finding
+     * located at the package and the version the manifest uses. Alerts without a package or advisory are skipped.
+     */
+    @Transactional
+    public List<Finding> mapDependabotAlertsToFindings(List<DependabotAlert> alerts, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
+        List<Finding> findings = new ArrayList<>();
+
+        for (DependabotAlert alert : alerts) {
+            String packageName = alert.packageName();
+            String vulnerabilityName = alert.vulnerabilityName();
+            if (packageName == null || packageName.isBlank() || vulnerabilityName == null) {
+                log.warn("[CreateFindingService] Skipping Dependabot alert {} of {} without a package or advisory",
+                        alert.getNumber(), codeRepo.getName());
+                continue;
+            }
+            DependabotAlert.SecurityAdvisory advisory = alert.getSecurityAdvisory();
+            String version = alert.installedVersion();
+
+            Component component = version == null ? null : getOrCreateComponentService.getOrCreate(
+                    packageName,
+                    componentTypeOf(alert.packageEcosystem()),
+                    version,
+                    "nvd"
+            );
+
+            BigDecimal epssProbability = null;
+            BigDecimal epssPercentile = null;
+            if (advisory.getEpss() != null) {
+                epssProbability = advisory.getEpss().getPercentage() == null ? null : BigDecimal.valueOf(advisory.getEpss().getPercentage());
+                epssPercentile = advisory.getEpss().getPercentile() == null ? null : BigDecimal.valueOf(advisory.getEpss().getPercentile());
+            }
+
+            String recommendation = alert.patchedVersion() == null ? null : "Update package to version " + alert.patchedVersion();
+            String reference = advisory.getReferences() == null ? null : advisory.getReferences().stream()
+                    .map(DependabotAlert.Reference::getUrl)
+                    .filter(url -> url != null && !url.isBlank())
+                    .findFirst()
+                    .orElse(null);
+            String description = advisory.getDescription() != null && !advisory.getDescription().isBlank()
+                    ? advisory.getDescription()
+                    : advisory.getSummary();
+
+            Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(
+                    vulnerabilityName,
+                    description,
+                    reference,
+                    recommendation,
+                    mapSeverity(alert.severity()),
+                    epssProbability,
+                    epssPercentile,
+                    null,
+                    advisory.getCwes() != null ? advisory.getCwes().stream().map(DependabotAlert.Cwe::getCweId).toList() : null
+            );
+
+            if (component != null) {
+                Hibernate.initialize(vulnerability.getComponents());
+                if (!vulnerability.getComponents().contains(component)) {
+                    vulnerability.getComponents().add(component);
+                }
+            }
+
+            String location = packageName + (version != null ? ":" + version : "");
+            if (location.length() > 200) {
+                location = location.substring(0, 200);
+            }
+
+            String explanation = (description == null ? "" : description + "\n\n")
+                    + "Reported by GitHub Dependabot"
+                    + (alert.getDependency() != null && alert.getDependency().getManifestPath() != null
+                        ? " in " + alert.getDependency().getManifestPath() : "")
+                    + (alert.getHtmlUrl() != null ? ": " + alert.getHtmlUrl() : "");
+
+            findings.add(new Finding(
+                    vulnerability,
+                    component,
+                    codeRepoBranch,
+                    codeRepo,
+                    null,
+                    explanation,
+                    location,
+                    mapSeverity(alert.severity()),
+                    Finding.Source.SCA
+            ));
+        }
+
+        return findings;
+    }
+
+    /**
+     * Code scanning alerts recorded the way Bearer's findings are: the vulnerability named after the rule, the finding
+     * located at the file and line. Alerts without a rule or a location are skipped.
+     */
+    @Transactional
+    public List<Finding> mapCodeScanningAlertsToFindings(List<CodeScanningAlert> alerts, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
+        List<Finding> findings = new ArrayList<>();
+
+        for (CodeScanningAlert alert : alerts) {
+            String name = alert.vulnerabilityName();
+            String location = alert.location();
+            if (name == null || location == null) {
+                log.warn("[CreateFindingService] Skipping code scanning alert {} of {} without a rule or location",
+                        alert.getNumber(), codeRepo.getName());
+                continue;
+            }
+
+            Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(
+                    name,
+                    alert.descriptionText(),
+                    alert.getHtmlUrl(),
+                    null,
+                    mapSeverity(alert.severity()),
+                    null,
+                    null,
+                    null,
+                    alert.cwes()
+            );
+
+            String tool = alert.toolName();
+            String message = alert.messageText();
+            String explanation = (message == null || message.isBlank() ? "" : message + "\n\n")
+                    + "Reported by GitHub code scanning"
+                    + (tool != null ? " (" + tool + ")" : "")
+                    + (alert.ruleId() != null ? ", rule " + alert.ruleId() : "")
+                    + (alert.getHtmlUrl() != null ? ": " + alert.getHtmlUrl() : "");
+
+            findings.add(new Finding(
+                    vulnerability,
+                    null,
+                    codeRepoBranch,
+                    codeRepo,
+                    null,
+                    explanation,
+                    location,
+                    mapSeverity(alert.severity()),
+                    Finding.Source.SAST
+            ));
+        }
+
+        return findings;
+    }
+
+    /** Grype's package type for a Dependabot ecosystem, so both record a package's component alike. */
+    private static String componentTypeOf(String ecosystem) {
+        if (ecosystem == null) {
+            return null;
+        }
+        return switch (ecosystem.toLowerCase()) {
+            case "maven" -> "java-archive";
+            case "pip" -> "python";
+            case "go" -> "go-module";
+            case "rubygems" -> "gem";
+            case "nuget" -> "dotnet";
+            case "composer" -> "php-composer";
+            case "rust" -> "rust-crate";
+            case "pub" -> "dart-pub";
+            default -> ecosystem.toLowerCase();
+        };
     }
 
     private List<Finding> mapItemsToFindings(List<Item> items, CodeRepoBranch codeRepoBranch, CodeRepo codeRepo, Finding.Severity severity) {

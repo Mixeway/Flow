@@ -48,6 +48,7 @@ public class SCAGrypeService {
     private final CodeRepoRepository codeRepoRepository;
     private final GetOrCreateComponentService getOrCreateComponentService;
     private final SbomSanitizer sbomSanitizer;
+    private final DependabotAlertService dependabotAlertService;
 
     /** Max number of stderr lines kept for diagnostics when grype fails. */
     private static final int MAX_ERROR_LINES = 50;
@@ -170,7 +171,8 @@ public class SCAGrypeService {
 
             processSBOMComponents(sbomFile, codeRepo);
 
-            List<Finding> findings = createFindingService.mapGrypeReportToFindings(grypeReport, codeRepo, codeRepoBranch);
+            List<Finding> findings = new ArrayList<>(createFindingService.mapGrypeReportToFindings(grypeReport, codeRepo, codeRepoBranch));
+            findings.addAll(dependabotAlertService.findingsMissedByFlow(codeRepo, codeRepoBranch, findings));
 
             createFindingService.saveFindings(findings, codeRepoBranch, codeRepo, Finding.Source.SCA, null);
 

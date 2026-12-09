@@ -4,6 +4,10 @@ import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.integrations.repo.dto.CommentMessage;
 import io.mixeway.mixewayflowapi.integrations.repo.dto.ImportCodeRepoGitHubResponseDto;
 import io.mixeway.mixewayflowapi.integrations.repo.dto.ImportCodeRepoResponseDto;
+import io.mixeway.mixewayflowapi.integrations.scanner.sast.dto.CodeScanningAlert;
+import io.mixeway.mixewayflowapi.integrations.scanner.sca.dto.DependabotAlert;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningAlert;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningLocation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.core.ParameterizedTypeReference;
@@ -15,8 +19,12 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -28,7 +36,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class GitHubApiClientService {
     private final WebClient webClient;
-    private static final Pattern NEXT_LINK_PATTERN = Pattern.compile("<(.*?)>; rel=\"next\"");
+    private static final Pattern NEXT_LINK_PATTERN = Pattern.compile("<([^>]*)>;\\s*rel=\"next\"");
 
     /**
      * Fetches all repositories for the authenticated user from GitHub, handling pagination.
@@ -97,6 +105,131 @@ public class GitHubApiClientService {
                         response -> RepoApiErrorHandler.failedToFetch("GitHub", "project languages", apiUrl, response))
                 .bodyToMono(new ParameterizedTypeReference<HashMap<String, Double>>() {})
                 .map(this::calculateLanguagePercentages);
+    }
+
+    /** The repository's open Dependabot alerts, all pages of them, read with the repository's own token. */
+    public Flux<DependabotAlert> fetchOpenDependabotAlerts(CodeRepo codeRepo) {
+        String initialUri = String.format("%s/repos/%s/dependabot/alerts?state=open&per_page=100",
+                toApiBaseUrl(codeRepo.getRepourl()), codeRepo.getName());
+        return fetchDependabotAlertsPage(initialUri, codeRepo.getAccessToken());
+    }
+
+    private Flux<DependabotAlert> fetchDependabotAlertsPage(String uri, String accessToken) {
+        // The next-page link already carries an encoded cursor; passed as a template it would be encoded again.
+        return webClient.get()
+                .uri(URI.create(uri))
+                .header("Authorization", "token " + accessToken)
+                .header("Accept", "application/vnd.github+json")
+                .retrieve()
+                .onStatus(status -> !status.is2xxSuccessful(),
+                        response -> RepoApiErrorHandler.failedToFetch("GitHub", "Dependabot alerts", uri, response))
+                .toEntityList(DependabotAlert.class)
+                .flatMapMany(responseEntity -> {
+                    List<DependabotAlert> body = responseEntity.getBody();
+                    Flux<DependabotAlert> currentPage = body == null ? Flux.empty() : Flux.fromIterable(body);
+                    Optional<String> nextUrl = parseNextLinkFromHeader(responseEntity.getHeaders());
+                    if (nextUrl.isPresent()) {
+                        return Flux.concat(currentPage, fetchDependabotAlertsPage(nextUrl.get(), accessToken));
+                    }
+                    return currentPage;
+                });
+    }
+
+    /**
+     * The repository's open code scanning alerts for one branch, all pages of them, read with the repository's own token.
+     * The branch ref is encoded because a name may contain a slash; the next-page link is already encoded and is not.
+     */
+    public Flux<CodeScanningAlert> fetchOpenCodeScanningAlerts(CodeRepo codeRepo, String branch) {
+        String ref = URLEncoder.encode("refs/heads/" + branch, StandardCharsets.UTF_8).replace("+", "%20");
+        String initialUri = String.format("%s/repos/%s/code-scanning/alerts?state=open&per_page=100&ref=%s",
+                toApiBaseUrl(codeRepo.getRepourl()), codeRepo.getName(), ref);
+        return fetchCodeScanningAlertsPage(initialUri, codeRepo.getAccessToken());
+    }
+
+    private Flux<CodeScanningAlert> fetchCodeScanningAlertsPage(String uri, String accessToken) {
+        // The next-page link already carries an encoded cursor; passed as a template it would be encoded again.
+        return webClient.get()
+                .uri(URI.create(uri))
+                .header("Authorization", "token " + accessToken)
+                .header("Accept", "application/vnd.github+json")
+                .retrieve()
+                .onStatus(status -> !status.is2xxSuccessful(),
+                        response -> RepoApiErrorHandler.failedToFetch("GitHub", "code scanning alerts", uri, response))
+                .toEntityList(CodeScanningAlert.class)
+                .flatMapMany(responseEntity -> {
+                    List<CodeScanningAlert> body = responseEntity.getBody();
+                    Flux<CodeScanningAlert> currentPage = body == null ? Flux.empty() : Flux.fromIterable(body);
+                    Optional<String> nextUrl = parseNextLinkFromHeader(responseEntity.getHeaders());
+                    if (nextUrl.isPresent()) {
+                        return Flux.concat(currentPage, fetchCodeScanningAlertsPage(nextUrl.get(), accessToken));
+                    }
+                    return currentPage;
+                });
+    }
+
+    /**
+     * The repository's open secret scanning alerts for provider patterns, all pages of them.
+     * Generic and AI-detected patterns are not in this response; they are read with {@code secret_type}.
+     */
+    public Flux<SecretScanningAlert> fetchOpenSecretScanningAlerts(CodeRepo codeRepo) {
+        String initialUri = String.format("%s/repos/%s/secret-scanning/alerts?state=open&per_page=100",
+                toApiBaseUrl(codeRepo.getRepourl()), codeRepo.getName());
+        return fetchSecretScanningAlertsPage(initialUri, codeRepo.getAccessToken());
+    }
+
+    /** The repository's open secret scanning alerts of one generic or AI-detected secret type, all pages of them. */
+    public Flux<SecretScanningAlert> fetchOpenSecretScanningAlerts(CodeRepo codeRepo, String secretType) {
+        String type = URLEncoder.encode(secretType, StandardCharsets.UTF_8).replace("+", "%20");
+        String initialUri = String.format("%s/repos/%s/secret-scanning/alerts?state=open&per_page=100&secret_type=%s",
+                toApiBaseUrl(codeRepo.getRepourl()), codeRepo.getName(), type);
+        return fetchSecretScanningAlertsPage(initialUri, codeRepo.getAccessToken());
+    }
+
+    private Flux<SecretScanningAlert> fetchSecretScanningAlertsPage(String uri, String accessToken) {
+        return webClient.get()
+                .uri(URI.create(uri))
+                .header("Authorization", "token " + accessToken)
+                .header("Accept", "application/vnd.github+json")
+                .retrieve()
+                .onStatus(status -> !status.is2xxSuccessful(),
+                        response -> RepoApiErrorHandler.failedToFetch("GitHub", "secret scanning alerts", uri, response))
+                .toEntityList(SecretScanningAlert.class)
+                .flatMapMany(responseEntity -> {
+                    List<SecretScanningAlert> body = responseEntity.getBody();
+                    Flux<SecretScanningAlert> currentPage = body == null ? Flux.empty() : Flux.fromIterable(body);
+                    Optional<String> nextUrl = parseNextLinkFromHeader(responseEntity.getHeaders());
+                    if (nextUrl.isPresent()) {
+                        return Flux.concat(currentPage, fetchSecretScanningAlertsPage(nextUrl.get(), accessToken));
+                    }
+                    return currentPage;
+                });
+    }
+
+    /** Where one secret scanning alert sits in the repository, all pages of locations. */
+    public Flux<SecretScanningLocation> fetchSecretScanningLocations(CodeRepo codeRepo, int alertNumber) {
+        String initialUri = String.format("%s/repos/%s/secret-scanning/alerts/%d/locations?per_page=100",
+                toApiBaseUrl(codeRepo.getRepourl()), codeRepo.getName(), alertNumber);
+        return fetchSecretScanningLocationsPage(initialUri, codeRepo.getAccessToken());
+    }
+
+    private Flux<SecretScanningLocation> fetchSecretScanningLocationsPage(String uri, String accessToken) {
+        return webClient.get()
+                .uri(URI.create(uri))
+                .header("Authorization", "token " + accessToken)
+                .header("Accept", "application/vnd.github+json")
+                .retrieve()
+                .onStatus(status -> !status.is2xxSuccessful(),
+                        response -> RepoApiErrorHandler.failedToFetch("GitHub", "secret scanning locations", uri, response))
+                .toEntityList(SecretScanningLocation.class)
+                .flatMapMany(responseEntity -> {
+                    List<SecretScanningLocation> body = responseEntity.getBody();
+                    Flux<SecretScanningLocation> currentPage = body == null ? Flux.empty() : Flux.fromIterable(body);
+                    Optional<String> nextUrl = parseNextLinkFromHeader(responseEntity.getHeaders());
+                    if (nextUrl.isPresent()) {
+                        return Flux.concat(currentPage, fetchSecretScanningLocationsPage(nextUrl.get(), accessToken));
+                    }
+                    return currentPage;
+                });
     }
 
     /**

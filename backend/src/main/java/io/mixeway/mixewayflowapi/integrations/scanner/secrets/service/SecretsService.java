@@ -31,6 +31,7 @@ public class SecretsService {
 
     private final ObjectMapper objectMapper;
     private final CreateFindingService createFindingService;
+    private final SecretScanningAlertService secretScanningAlertService;
 
     /**
      * Runs the GitLeaks secret scanning tool on the specified code repository and branch, processes the scan results,
@@ -78,6 +79,7 @@ public class SecretsService {
             }
         }
         log.info("[GitLeaks SecretScan] GitLeaks Secret scan results saved [for: {}]", repoDir);
+        filteredFindings.addAll(secretScanningAlertService.findingsMissedByFlow(codeRepo, branch, filteredFindings));
         createFindingService.saveFindings(filteredFindings, branch, codeRepo, Finding.Source.SECRETS, null);
     }
 
