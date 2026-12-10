@@ -7,12 +7,7 @@ export type FlowLogoTone = 'light' | 'dark';
 let nextId = 0;
 
 /**
- * Mixeway Flow brand mark: a gradient orb crossed by flowing waves, optionally with the wordmark.
- *
- * motion:
- *  - intro: the orb spins into place on load and spins once more on hover
- *  - loop:  as intro, then the colors keep slowly circling (showcase surfaces such as login)
- *  - none:  static
+ * Mixeway Flow brand mark: static orb + wave that grows from a soft blurred seed into the full mark.
  */
 @Component({
   selector: 'app-flow-logo',
@@ -20,7 +15,7 @@ let nextId = 0;
   templateUrl: './flow-logo.component.html',
   styleUrls: ['./flow-logo.component.scss'],
   host: {
-    '(mouseenter)': 'spin()'
+    '(mouseenter)': 'replay()'
   }
 })
 export class FlowLogoComponent implements OnInit {
@@ -31,38 +26,37 @@ export class FlowLogoComponent implements OnInit {
   @Input({ transform: booleanAttribute }) glow = false;
 
   readonly uid = `flow-logo-${nextId++}`;
-  introDone = false;
-  spinning = false;
+  settled = false;
+  unfolding = false;
+  private motionOk = true;
 
   ngOnInit(): void {
     if (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      this.introDone = true;
+      this.motionOk = false;
+      this.settled = true;
     } else if (this.motion === 'none') {
-      this.introDone = true;
+      this.settled = true;
     }
   }
 
-  /**
-   * SVG paint references are resolved against <base href>, which breaks gradients in Safari on
-   * nested routes, so they are pinned to the current document URL instead of a bare fragment.
-   */
   ref(name: string): string {
     const base = typeof location === 'undefined' ? '' : location.href.split('#')[0];
     return `url(${base}#${this.uid}-${name})`;
   }
 
-  spin(): void {
-    if ((this.motion === 'intro' || this.motion === 'loop') && this.introDone && !this.spinning) {
-      this.spinning = true;
+  replay(): void {
+    if (!this.motionOk || this.motion === 'none' || !this.settled || this.unfolding) {
+      return;
     }
+    this.unfolding = true;
   }
 
-  onOrbAnimationEnd(event: AnimationEvent): void {
+  onWaveAnimationEnd(event: AnimationEvent): void {
     const name = event.animationName || '';
-    if (name.includes('fl-orb-intro')) {
-      this.introDone = true;
-    } else if (name.includes('fl-orb-spin') && !name.includes('fl-orb-intro')) {
-      this.spinning = false;
+    if (!name.includes('fl-unfold')) {
+      return;
     }
+    this.settled = true;
+    this.unfolding = false;
   }
 }
