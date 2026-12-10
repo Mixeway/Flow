@@ -62,7 +62,8 @@ public class CICDService {
             CodeRepoBranch codeRepoBranch = getOrCreateCodeRepoBranchService.getOrCreateCodeRepoBranch(codeRepoDto.getBranch(), repo.get());
 
             List<Finding> findings = findFindingService.getCodeRepoFindings(repo.get(), codeRepoBranch);
-            ValidateStatusDto validateStatusDto = validateStatusMapper.mapFindingsToValidateStatusDto(findings);
+            ValidateStatusDto validateStatusDto = validateStatusMapper.mapFindingsToValidateStatusDto(
+                    repo.get().getId(), findings);
             return new ResponseEntity<>(validateStatusDto, HttpStatus.OK);
         } else {
             return new ResponseEntity<>(HttpStatus.LOCKED);
