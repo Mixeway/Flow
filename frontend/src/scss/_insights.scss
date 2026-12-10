@@ -1874,3 +1874,23 @@
     }
   }
 }
+
+// The repository, team and cloud pages share this strip. The size lives here, not in one page's
+// stylesheet, so a direct visit to team or cloud matches the repository page.
+.quiet-tabs {
+  .nav-link,
+  button[ctab] {
+    white-space: nowrap;
+    padding: 0.625rem 0.5rem;
+    font-size: 0.8125rem;
+
+    svg {
+      margin-right: 0.35rem !important;
+    }
+  }
+}
+
+// Same idea for the panel under the tabs: filters / tables need the same top inset on all three pages.
+.repo-tabs-container .tab-content-panel {
+  padding: 1.5rem;
+}

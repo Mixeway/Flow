@@ -87,7 +87,7 @@ import {TeamFindingSourceStatDTO} from "../../model/TeamFindingSourceStatDTO";
 import {TeamVulnerabilityDetailsComponent} from "./team-vulnerability-details/team-vulnerability-details.component";
 import {TeamInfoComponent} from "./team-info/team-info.component";
 import {TeamVulnerabilitySummaryComponent} from "./team-vulnerability-summary/team-vulnerability-summary.component";
-import {TeamScanInfoComponent} from "./team-scan-info/team-scan-info.component";
+import {ScanHistoryComponent} from "../shared/scan-history/scan-history.component";
 import {TeamStatisticsChartComponent} from "./team-statistics-chart/team-statistics-chart.component";
 import {TeamVulnerabilitiesTableComponent} from "./team-vulnerabilities-table/team-vulnerabilities-table.component";
 import {forkJoin, Subscription} from "rxjs";
@@ -226,7 +226,7 @@ interface TeamUser {
         TeamVulnerabilityDetailsComponent,
         TeamInfoComponent,
         TeamVulnerabilitySummaryComponent,
-        TeamScanInfoComponent,
+        ScanHistoryComponent,
         TeamStatisticsChartComponent,
         TeamVulnerabilitiesTableComponent,
         RouterLink,

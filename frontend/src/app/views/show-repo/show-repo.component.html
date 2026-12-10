@@ -19,27 +19,12 @@
 <div class="repo-tabs-container">
     <c-card>
         <c-tabs [activeItemKey]="activeTab" (activeItemKeyChange)="onRepoTabChange($event)">
-            <c-tabs-list variant="underline-border">
-                <button cTab [itemKey]="0">
-                    <svg cIcon name="cil-bug" class="me-2"></svg>
-                    Findings
-                </button>
-                <button cTab [itemKey]="1">
-                    <svg cIcon name="cil-chart-line" class="me-2"></svg>
-                    Overview
-                </button>
-                <button cTab [itemKey]="2">
-                    <svg cIcon name="cil-magnifying-glass" class="me-2"></svg>
-                    Scan Info
-                </button>
-                <button cTab [itemKey]="3">
-                    <svg cIcon name="cil-share-alt" class="me-2"></svg>
-                    Data Privacy
-                </button>
-                <button cTab [itemKey]="4">
-                    <svg cIcon name="cil-puzzle" class="me-2"></svg>
-                    Dependencies
-                </button>
+            <c-tabs-list variant="underline-border" class="quiet-tabs">
+                <button cTab [itemKey]="0">Findings</button>
+                <button cTab [itemKey]="1">Overview</button>
+                <button cTab [itemKey]="2">Scan history</button>
+                <button cTab [itemKey]="3">Data privacy</button>
+                <button cTab [itemKey]="4">Dependencies</button>
             </c-tabs-list>
 
             <c-tabs-content>
@@ -67,239 +52,40 @@
                 </c-tab-panel>
 
                 <c-tab-panel class="tab-content-panel" [itemKey]="2">
-                    <c-card class="scan-info-card">
-                        <c-card-header>
-                            <h5 class="mb-0">Scan History</h5>
-                        </c-card-header>
-                        <c-card-body>
-                            <div *ngIf="scanInfoLoading" class="loading-container">
-                                <c-spinner color="primary"></c-spinner>
-                                <span class="loading-text">Loading scan history...</span>
-                            </div>
-
-                            <div *ngIf="!scanInfoLoading" class="scan-content">
-                                <div class="scan-controls">
-                                    <div class="scan-search">
-                                        <div class="input-group">
-                      <span class="input-group-text">
-                        <svg cIcon name="cil-magnifying-glass"></svg>
-                      </span>
-                                            <input
-                                                    type="text"
-                                                    class="form-control"
-                                                    placeholder="Search by commit ID or branch..."
-                                                    (input)="updateScanInfoFilter($event)"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div class="scan-page-size">
-                                        <label class="page-size-label">Show</label>
-                                        <select class="form-select page-size-select" [(ngModel)]="scanInfoLimit">
-                                            <option [ngValue]="10">10</option>
-                                            <option [ngValue]="20">20</option>
-                                            <option [ngValue]="50">50</option>
-                                            <option [ngValue]="100">100</option>
-                                            <option [ngValue]="200">200</option>
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <div class="scan-table">
-                                    <ngx-datatable
-                                            class="bootstrap scan-datatable"
-                                            [rows]="scanInfosFiltered"
-                                            [columnMode]="'force'"
-                                            [footerHeight]="50"
-                                            [headerHeight]="50"
-                                            [rowHeight]="'auto'"
-                                            [limit]="scanInfoLimit"
-                                            [sorts]="[{prop: 'insertedDate', dir: 'desc'}]"
-                                    >
-                                        <ngx-datatable-column
-                                                name="Branch"
-                                                prop="codeRepoBranch.name"
-                                                [width]="150"
-                                        >
-                                            <ng-template ngx-datatable-header-template>
-                                                <span class="column-header">Branch</span>
-                                            </ng-template>
-                                            <ng-template
-                                                    ngx-datatable-cell-template
-                                                    let-row="row"
-                                            >
-                                                <div class="branch-cell">
-                                                    <svg cIcon name="cil-share-alt" class="branch-icon"></svg>
-                                                    <span class="branch-name">{{ row?.codeRepoBranch?.name }}</span>
-                                                </div>
-                                            </ng-template>
-                                        </ngx-datatable-column>
-
-                                        <ngx-datatable-column
-                                                name="Commit ID"
-                                                prop="commitId"
-                                                [width]="220"
-                                        >
-                                            <ng-template ngx-datatable-header-template>
-                                                <span class="column-header">Commit ID</span>
-                                            </ng-template>
-                                            <ng-template
-                                                    ngx-datatable-cell-template
-                                                    let-row="row"
-                                            >
-                                                <div class="commit-cell">
-                                                    <code class="commit-id">{{ row.commitId }}</code>
-                                                </div>
-                                            </ng-template>
-                                        </ngx-datatable-column>
-
-                                        <ngx-datatable-column
-                                                name="Scan Date"
-                                                prop="insertedDate"
-                                                [width]="170"
-                                        >
-                                            <ng-template ngx-datatable-header-template>
-                                                <span class="column-header">Scan Date</span>
-                                            </ng-template>
-                                            <ng-template
-                                                    ngx-datatable-cell-template
-                                                    let-row="row"
-                                            >
-                                                <div class="date-cell">
-                                                    <svg cIcon name="cil-calendar" class="date-icon"></svg>
-                                                    <span class="scan-date">{{ row.insertedDate | date:'medium' }}</span>
-                                                </div>
-                                            </ng-template>
-                                        </ngx-datatable-column>
-
-                                        <ngx-datatable-column
-                                                name="Results"
-                                                [width]="320"
-                                        >
-                                            <ng-template ngx-datatable-header-template>
-                                                <div class="results-column-header">
-                                                    <span class="column-header">Results</span>
-                                                    <div class="column-legend">
-                                                        <span class="legend-c">C</span>
-                                                        <span class="legend-h">H</span>
-                                                        <span class="legend-m">M</span>
-                                                    </div>
-                                                </div>
-                                            </ng-template>
-                                            <ng-template
-                                                    ngx-datatable-cell-template
-                                                    let-row="row"
-                                            >
-                                                <ng-container *ngIf="row?.sastCritical === -1 || row?.sastHigh === -1 || row?.sastMedium === -1 ||
-                                                                    row?.scaCritical === -1 || row?.scaHigh === -1 || row?.scaMedium === -1 ||
-                                                                    row?.iacCritical === -1 || row?.iacHigh === -1 || row?.iacMedium === -1 ||
-                                                                    row?.secretsCritical === -1 || row?.secretsHigh === -1 || row?.secretsMedium === -1; else normalResults">
-                                                    <c-badge
-                                                            color="secondary"
-                                                            [cTooltip]="'Scan requested while previous was running or was run too early (limit: 1 scan per 10 minutes)'">
-                                                        SCAN NOT PERFORMED
-                                                    </c-badge>
-                                                </ng-container>
-
-                                                <ng-template #normalResults>
-                                                    <div class="results-grid">
-                                                        <div class="results-grid-row">
-                                                            <span class="grid-label">SAST</span>
-                                                            <span class="grid-value" [class.critical-active]="row.sastCritical > 0" [class.zero]="!row.sastCritical">{{ row.sastCritical || 0 }}</span>
-                                                            <span class="grid-value" [class.high-active]="row.sastHigh > 0" [class.zero]="!row.sastHigh">{{ row.sastHigh || 0 }}</span>
-                                                            <span class="grid-value" [class.medium-active]="row.sastMedium > 0" [class.zero]="!row.sastMedium">{{ row.sastMedium || 0 }}</span>
-                                                        </div>
-                                                        <div class="results-grid-row">
-                                                            <span class="grid-label">SCA</span>
-                                                            <span class="grid-value" [class.critical-active]="row.scaCritical > 0" [class.zero]="!row.scaCritical">{{ row.scaCritical || 0 }}</span>
-                                                            <span class="grid-value" [class.high-active]="row.scaHigh > 0" [class.zero]="!row.scaHigh">{{ row.scaHigh || 0 }}</span>
-                                                            <span class="grid-value" [class.medium-active]="row.scaMedium > 0" [class.zero]="!row.scaMedium">{{ row.scaMedium || 0 }}</span>
-                                                        </div>
-                                                        <div class="results-grid-row">
-                                                            <span class="grid-label">IaC</span>
-                                                            <span class="grid-value" [class.critical-active]="row.iacCritical > 0" [class.zero]="!row.iacCritical">{{ row.iacCritical || 0 }}</span>
-                                                            <span class="grid-value" [class.high-active]="row.iacHigh > 0" [class.zero]="!row.iacHigh">{{ row.iacHigh || 0 }}</span>
-                                                            <span class="grid-value" [class.medium-active]="row.iacMedium > 0" [class.zero]="!row.iacMedium">{{ row.iacMedium || 0 }}</span>
-                                                        </div>
-                                                        <div class="results-grid-row">
-                                                            <span class="grid-label">Secrets</span>
-                                                            <span class="grid-value" [class.critical-active]="row.secretsCritical > 0" [class.zero]="!row.secretsCritical">{{ row.secretsCritical || 0 }}</span>
-                                                            <span class="grid-value" [class.high-active]="row.secretsHigh > 0" [class.zero]="!row.secretsHigh">{{ row.secretsHigh || 0 }}</span>
-                                                            <span class="grid-value" [class.medium-active]="row.secretsMedium > 0" [class.zero]="!row.secretsMedium">{{ row.secretsMedium || 0 }}</span>
-                                                        </div>
-                                                        <div class="results-grid-row">
-                                                            <span class="grid-label">GitLab</span>
-                                                            <span class="grid-value" [class.critical-active]="row.gitlabCritical > 0" [class.zero]="!row.gitlabCritical">{{ row.gitlabCritical || 0 }}</span>
-                                                            <span class="grid-value" [class.high-active]="row.gitlabHigh > 0" [class.zero]="!row.gitlabHigh">{{ row.gitlabHigh || 0 }}</span>
-                                                            <span class="grid-value" [class.medium-active]="row.gitlabMedium > 0" [class.zero]="!row.gitlabMedium">{{ row.gitlabMedium || 0 }}</span>
-                                                        </div>
-                                                        <div class="results-grid-row">
-                                                            <span class="grid-label">DAST</span>
-                                                            <span class="grid-value" [class.critical-active]="row.dastCritical > 0" [class.zero]="!row.dastCritical">{{ row.dastCritical || 0 }}</span>
-                                                            <span class="grid-value" [class.high-active]="row.dastHigh > 0" [class.zero]="!row.dastHigh">{{ row.dastHigh || 0 }}</span>
-                                                            <span class="grid-value" [class.medium-active]="row.dastMedium > 0" [class.zero]="!row.dastMedium">{{ row.dastMedium || 0 }}</span>
-                                                        </div>
-                                                    </div>
-                                                </ng-template>
-                                            </ng-template>
-                                        </ngx-datatable-column>
-                                    </ngx-datatable>
-
-                                    <div *ngIf="scanInfosFiltered.length === 0" class="empty-state">
-                                        <svg cIcon name="cil-magnifying-glass" width="48" height="48"></svg>
-                                        <h5>No scan history found</h5>
-                                        <p>No scans match your search criteria or no scans have been performed yet.</p>
-                                        <button cButton color="primary"
-                                                (click)="updateScanInfoFilter({target: {value: ''}})">Clear search
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </c-card-body>
-                    </c-card>
+                    <app-scan-history [rows]="scanInfos" [loading]="scanInfoLoading"></app-scan-history>
                 </c-tab-panel>
 
                 <c-tab-panel class="tab-content-panel" [itemKey]="3">
-                    <div class="empty-state" *ngIf="!grouppedDataTypes?.length">
-                        <svg cIcon name="cil-share-alt" width="40" height="40"></svg>
-                        <h5>No personal or sensitive data found</h5>
-                        <p>The code scan lists here the kinds of data the application handles, such as personal or payment data, and where.</p>
+                    <div class="insights-ui">
+                        <div class="stats-empty" *ngIf="!grouppedDataTypes?.length">
+                            No personal or sensitive data found. A scan lists here the kinds of data the application handles, and where.
+                        </div>
+                        <div class="table-scroll" *ngIf="grouppedDataTypes?.length">
+                            <table class="stats-table">
+                                <thead>
+                                <tr>
+                                    <th>Kind of data</th>
+                                    <th>Where</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <ng-container *ngFor="let group of grouppedDataTypes">
+                                    <tr *ngFor="let item of group.appDataTypes">
+                                        <td>
+                                            <div class="strong">{{ item.name }}</div>
+                                            <div class="muted small">{{ group.categoryGroup }}<span *ngIf="item.categoryName"> · {{ item.categoryName }}</span></div>
+                                        </td>
+                                        <td>
+                                            <div class="muted" *ngFor="let locationKey of getKeys(item.location)">
+                                                {{ locationKey }}<span *ngIf="item.location?.[locationKey]"> · {{ item.location[locationKey] }}</span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </ng-container>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
-                    <c-accordion *ngIf="grouppedDataTypes?.length">
-                        <ng-container *ngFor="let group of grouppedDataTypes; let i = index">
-                            <c-accordion-item [visible]="isAccordionVisible[i]">
-                                <ng-template cTemplateId="accordionHeaderTemplate">
-                                    <button (click)="toggleAccordion(i)" [collapsed]="!isAccordionVisible[i]"
-                                            cAccordionButton>
-                                        {{ group.categoryGroup }}
-                                    </button>
-                                </ng-template>
-                                <ng-template cTemplateId="accordionBodyTemplate">
-                                    <div class="accordion-body">
-                                        <c-card *ngFor="let appDataType of group.appDataTypes" class="mb-3">
-                                            <c-card-header>
-                                                <c-badge color="primary">{{ appDataType.categoryName }}
-                                                    - {{ appDataType.name }}
-                                                </c-badge>
-                                            </c-card-header>
-                                            <c-card-body>
-                                                <ul cListGroup>
-                                                    <li *ngFor="let locationKey of getKeys(appDataType.location)"
-                                                        cListGroupItem>
-                                                        <c-badge color="secondary">{{ locationKey }}</c-badge>
-                                                        :
-                                                        <c-badge
-                                                                color="secondary">{{ appDataType?.location?.[locationKey] }}
-                                                        </c-badge>
-                                                    </li>
-                                                </ul>
-                                            </c-card-body>
-                                        </c-card>
-                                    </div>
-                                </ng-template>
-                            </c-accordion-item>
-                        </ng-container>
-                    </c-accordion>
                 </c-tab-panel>
 
                 <c-tab-panel class="tab-content-panel" [itemKey]="4">

@@ -24,19 +24,10 @@
 <div class="repo-tabs-container">
     <c-card>
         <c-tabs [activeItemKey]="activeTab" (activeItemKeyChange)="onTabChange($event)">
-            <c-tabs-list variant="underline-border">
-                <button cTab [itemKey]="0">
-                    <svg cIcon name="cil-bug" class="me-2"></svg>
-                    Findings
-                </button>
-                <button cTab [itemKey]="1">
-                    <svg cIcon name="cil-chart-line" class="me-2"></svg>
-                    Overview
-                </button>
-                <button cTab [itemKey]="2">
-                    <svg cIcon name="cil-magnifying-glass" class="me-2"></svg>
-                    Scan Info
-                </button>
+            <c-tabs-list variant="underline-border" class="quiet-tabs">
+                <button cTab [itemKey]="0">Findings</button>
+                <button cTab [itemKey]="1">Overview</button>
+                <button cTab [itemKey]="2">Scan history</button>
             </c-tabs-list>
             <c-tabs-content>
                 <c-tab-panel class="tab-content-panel" [itemKey]="0">
@@ -58,11 +49,7 @@
                                              [refresh]="findingsVersion"></app-repository-overview>
                 </c-tab-panel>
                 <c-tab-panel class="tab-content-panel" [itemKey]="2">
-                    <app-team-scan-info *ngIf="visitedTabs.has(2)"
-                            [scanInfoLoading]="scanInfoLoading"
-                            [allScanInfos]="allScanInfos"
-                            [scanInfoLimit]="scanInfoLimit">
-                    </app-team-scan-info>
+                    <app-scan-history *ngIf="visitedTabs.has(2)" [rows]="allScanInfos" [loading]="scanInfoLoading"></app-scan-history>
                 </c-tab-panel>
             </c-tabs-content>
         </c-tabs>

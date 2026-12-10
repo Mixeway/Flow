@@ -83,6 +83,7 @@ import {RepositoryFindingsComponent} from "./repository-findings/repository-find
 import { RepositoryOverviewComponent } from './repository-overview/repository-overview.component';
 import { RepositoryDependenciesComponent } from './repository-dependencies/repository-dependencies.component';
 import {VulnerabilityDetailsComponent} from "./vulnerability-details/vulnerability-details.component";
+import {ScanHistoryComponent} from "../shared/scan-history/scan-history.component";
 
 interface Location {
     [key: string]: string;
@@ -198,6 +199,7 @@ interface TeamUser {
         RepositoryOverviewComponent,
         RepositoryDependenciesComponent,
         VulnerabilityDetailsComponent,
+        ScanHistoryComponent,
         JsonPipe,
     ],
     templateUrl: './show-repo.component.html',
