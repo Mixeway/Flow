@@ -15,8 +15,20 @@
 
   <c-sidebar-header class="border-bottom">
     <c-sidebar-brand [routerLink]="[]">
-      <img src="assets/images/logo_vertical_fill-32.png" class="sidebar-brand-full" height="32" alt="Mixeway Flow Logo">
-      <img src="assets/images/logo_32.png" class="sidebar-brand-narrow" height="32" alt="Mixeway Flow Logo">
+      <app-flow-logo
+        class="sidebar-brand-full"
+        variant="horizontal"
+        [size]="32"
+        motion="intro"
+        tone="dark">
+      </app-flow-logo>
+      <app-flow-logo
+        class="sidebar-brand-narrow"
+        variant="mark"
+        [size]="32"
+        motion="intro"
+        tone="dark">
+      </app-flow-logo>
     </c-sidebar-brand>
   </c-sidebar-header>
 

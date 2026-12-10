@@ -21,6 +21,7 @@ import {IconComponent, IconDirective, IconSetService} from "@coreui/icons-angula
 import { getNavItems, navItems } from "../../../layout/default-layout/_nav";
 import { finalize } from 'rxjs/operators';
 import {brandSet, freeSet} from "@coreui/icons";
+import { FlowLogoComponent } from '../../../layout/flow-logo/flow-logo.component';
 
 @Component({
     selector: 'app-login',
@@ -40,7 +41,8 @@ import {brandSet, freeSet} from "@coreui/icons";
         IconDirective,
         ButtonDirective,
         AlertComponent,
-        IconComponent
+        IconComponent,
+        FlowLogoComponent
     ],
     templateUrl: './login.component.html',
     styleUrls: ['./login.component.scss']
