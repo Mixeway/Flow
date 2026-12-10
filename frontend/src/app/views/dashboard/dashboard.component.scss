@@ -1,9 +1,7 @@
-// Dashboard component styles
 :host {
   display: block;
 }
 
-// Dashboard actions toolbar
 .dashboard-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -16,10 +14,10 @@
     white-space: nowrap;
   }
 
-  // CoreUI's outline-secondary label sits at ~3.5:1 in both themes; use body color instead.
   .btn-outline-secondary {
     color: var(--cui-body-color);
     border-color: var(--cui-border-color);
+    border-radius: 6px;
 
     &:hover,
     &:focus-visible {
@@ -28,17 +26,35 @@
       background-color: rgba(var(--cui-primary-rgb), 0.08);
     }
   }
+
+  .btn-primary {
+    border-radius: 6px;
+  }
 }
 
+/* Match insights-ui card chrome without moving the card */
+:host ::ng-deep > c-row > c-col > c-card,
+:host ::ng-deep c-card.mb-4 {
+  border: 1px solid var(--cui-border-color);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: none;
+}
 
-// Modal styling enhancements
+:host ::ng-deep .quiet-tabs {
+  .nav-link,
+  button[ctab] {
+    font-size: 0.8125rem;
+  }
+}
+
 c-modal {
   c-modal-header {
-    border-bottom: 1px solid rgba(0, 0, 21, 0.1);
+    border-bottom: 1px solid var(--cui-border-color);
   }
 
   c-modal-footer {
-    border-top: 1px solid rgba(0, 0, 21, 0.1);
+    border-top: 1px solid var(--cui-border-color);
   }
 
   label.form-label {
@@ -49,11 +65,10 @@ c-modal {
 
   small.text-muted {
     font-size: 0.75rem;
-    color: #768192;
+    color: var(--cui-secondary-color);
   }
 }
 
-// Toast styling
 c-toast {
   box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
 

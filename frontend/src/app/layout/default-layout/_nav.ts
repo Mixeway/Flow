@@ -14,7 +14,7 @@ export function getNavItems(): INavData[] {
     {
       name: 'Dashboard',
       url: '/dashboard',
-      iconComponent: { name: 'cil-speedometer' }
+      iconComponent: { name: 'cil-apps' }
     },
   ];
 
@@ -26,12 +26,12 @@ export function getNavItems(): INavData[] {
     {
       name: 'Vulnerabilities',
       url: '/details/vulnerabilities',
-      iconComponent: { name: 'cil-bug' }
+      iconComponent: { name: 'cil-warning' }
     },
     {
       name: 'Components',
       url: '/details/components',
-      iconComponent: { name: 'cil-puzzle' }
+      iconComponent: { name: 'cil-layers' }
     },
   ];
 
@@ -43,7 +43,7 @@ export function getNavItems(): INavData[] {
     {
       name: 'Statistics',
       url: '/stats',
-      iconComponent: { name: 'cil-chart-line' }
+      iconComponent: { name: 'cil-chart' }
     },
     {
       name: 'Threat Intelligence',
@@ -52,7 +52,7 @@ export function getNavItems(): INavData[] {
       // Kept because it states maturity. Purely promotional badges were removed:
       // a permanent "NEW" stops carrying information.
       badge: {
-        color: 'secondary',
+        color: 'light',
         text: 'BETA'
       }
     },
@@ -88,7 +88,7 @@ export function getNavItems(): INavData[] {
     {
       name: 'Docs',
       url: 'https://mixeway.io',
-      iconComponent: { name: 'cil-description' },
+      iconComponent: { name: 'cil-external-link' },
       class: 'mt-auto',
       attributes: { target: '_blank' }
     },

@@ -1,24 +1,153 @@
 :host {
   .ng-scrollbar {
     --scrollbar-padding: 1px;
-    --scrollbar-size: 5px;
-    --scrollbar-thumb-color: var(--cui-gray-500, #999);
-    --scrollbar-thumb-hover-color: var(--cui-gray-400, #999);
+    --scrollbar-size: 4px;
+    --scrollbar-thumb-color: rgba(255, 255, 255, 0.18);
+    --scrollbar-thumb-hover-color: rgba(255, 255, 255, 0.32);
     --scrollbar-hover-size: calc(var(--scrollbar-size) * 1.5);
+  }
+
+  /* Deep slate-navy sidebar — same hue family as logo blue, muted */
+  .sidebar {
+    --flow-brand: #5a9fd4;
+    --flow-sidebar-tint: #1b2430;
+    --flow-sidebar-border: #2a3544;
+    --flow-icon-well: #242e3c;
+    --flow-icon-well-hover: #2a3544;
+    --flow-icon-well-active: #313d4e;
+
+    --cui-sidebar-bg: #1b2430;
+    --cui-sidebar-color: rgba(255, 255, 255, 0.9);
+    --cui-sidebar-border-color: #2a3544;
+    --cui-sidebar-brand-color: #fff;
+    --cui-sidebar-brand-bg: transparent;
+
+    --cui-sidebar-nav-padding-x: 0.65rem;
+    --cui-sidebar-nav-padding-y: 0.65rem;
+    --cui-sidebar-nav-gap: 0.2rem;
+
+    --cui-sidebar-nav-title-padding-x: 0.95rem;
+    --cui-sidebar-nav-title-padding-y: 0.4rem;
+    --cui-sidebar-nav-title-margin-top: 1.1rem;
+    --cui-sidebar-nav-title-color: rgba(255, 255, 255, 0.38);
+
+    --cui-sidebar-nav-link-padding-x: 0.65rem;
+    --cui-sidebar-nav-link-padding-y: 0.45rem;
+    --cui-sidebar-nav-link-color: rgba(255, 255, 255, 0.72);
+    --cui-sidebar-nav-link-bg: transparent;
+    --cui-sidebar-nav-link-border-radius: 12px;
+    --cui-sidebar-nav-link-hover-color: #fff;
+    --cui-sidebar-nav-link-hover-bg: rgba(255, 255, 255, 0.06);
+    --cui-sidebar-nav-link-active-color: #fff;
+    --cui-sidebar-nav-link-active-bg: rgba(255, 255, 255, 0.08);
+
+    --cui-sidebar-nav-link-icon-color: rgba(255, 255, 255, 0.45);
+    --cui-sidebar-nav-link-hover-icon-color: rgba(255, 255, 255, 0.9);
+    --cui-sidebar-nav-link-active-icon-color: #5a9fd4;
+    --cui-sidebar-nav-link-icon-margin: 0.55rem;
+    --cui-sidebar-nav-link-icon-width: 1.1rem;
+    --cui-sidebar-nav-link-icon-height: 1.1rem;
+    --cui-sidebar-nav-link-icon-font-size: 1.1rem;
+
+    background-color: #1b2430 !important;
+    background-image: none !important;
+    border-right: 1px solid #2a3544 !important;
+    box-shadow: none;
+  }
+
+  .sidebar-header {
+    border-bottom-color: #2a3544 !important;
+    padding-inline: 0.35rem;
+    background: transparent;
+  }
+
+  .sidebar-brand {
+    padding-inline: 0.55rem;
+  }
+
+  .sidebar-footer {
+    border-top-color: #2a3544 !important;
+    background: transparent;
+    min-height: 2.75rem;
+
+    .sidebar-toggler {
+      opacity: 0.45;
+      transition: opacity 0.15s ease;
+
+      &:hover {
+        opacity: 0.8;
+      }
+    }
   }
 }
 
-// ng-scrollbar css variables
-//.cui-scrollbar {
-//  --scrollbar-border-radius: 7px;
-//  --scrollbar-padding: 1px;
-//  --scrollbar-viewport-margin: 0;
-//  --scrollbar-track-color: transparent;
-//  --scrollbar-wrapper-color: transparent;
-//  --scrollbar-thumb-color: rgba(0, 0, 0, 0.2);
-//  --scrollbar-thumb-hover-color: var(--scrollbar-thumb-color);
-//  --scrollbar-size: 5px;
-//  --scrollbar-hover-size: var(--scrollbar-size);
-//  --scrollbar-thumb-transition: height ease-out 150ms, width ease-out 150ms;
-//  --scrollbar-track-transition: height ease-out 150ms, width ease-out 150ms;
-//}
+:host ::ng-deep .sidebar-nav {
+  .nav-title {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: none;
+    opacity: 1;
+  }
+
+  .nav-link {
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    align-items: center;
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
+
+    /* Same slate family as sidebar — not a separate hue */
+    .nav-icon {
+      box-sizing: content-box;
+      width: 1.1rem;
+      height: 1.1rem;
+      padding: 0.32rem;
+      margin-right: 0.55rem !important;
+      border-radius: 8px;
+      background: var(--flow-icon-well, #242e3c);
+      transition:
+        background-color 0.15s ease,
+        color 0.15s ease;
+    }
+
+    &:hover .nav-icon {
+      background: var(--flow-icon-well-hover, #2a3544);
+    }
+
+    &.active {
+      font-weight: 600;
+      box-shadow: none;
+      background: rgba(255, 255, 255, 0.08) !important;
+
+      .nav-icon {
+        background: var(--flow-icon-well-active, #313d4e);
+        color: var(--flow-brand, #5a9fd4) !important;
+      }
+    }
+
+    .badge {
+      margin-left: auto;
+      font-size: 0.62rem;
+      font-weight: 650;
+      letter-spacing: 0.03em;
+      border-radius: 999px;
+      padding: 0.22em 0.55em;
+      background: rgba(255, 255, 255, 0.08) !important;
+      color: rgba(255, 255, 255, 0.7) !important;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+  }
+
+  .nav-link.mt-auto {
+    margin-top: 1.25rem !important;
+    color: rgba(255, 255, 255, 0.45);
+
+    .nav-icon {
+      color: rgba(255, 255, 255, 0.35);
+      background: var(--flow-icon-well, #242e3c);
+    }
+  }
+}
