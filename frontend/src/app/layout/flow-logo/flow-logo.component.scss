@@ -1,0 +1,212 @@
+:host {
+  display: inline-flex;
+  max-width: 100%;
+  line-height: 0;
+}
+
+.fl {
+  --fl-size: 40px;
+  --fl-gap: calc(var(--fl-size) * 0.28);
+  --fl-word-color: #121212;
+  --fl-word-muted: #3a3a3a;
+  --fl-rule: rgba(18, 18, 18, 0.18);
+
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fl-gap);
+  max-width: 100%;
+
+  &[data-tone='dark'] {
+    --fl-word-color: #f7f7f5;
+    --fl-word-muted: rgba(247, 247, 245, 0.62);
+    --fl-rule: rgba(247, 247, 245, 0.22);
+  }
+
+  &[data-variant='stacked'] {
+    position: relative;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+
+    .fl-rule {
+      display: none;
+    }
+
+    .fl-word {
+      margin-top: calc(var(--fl-size) * -0.18);
+      z-index: 1;
+      text-align: center;
+    }
+
+    .fl-word__mixeway {
+      font-size: calc(var(--fl-size) * 0.18);
+      font-weight: 600;
+      letter-spacing: 0.28em;
+      padding-left: 0.28em;
+    }
+
+    .fl-word__flow {
+      font-size: calc(var(--fl-size) * 0.36);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      margin-top: 0.06em;
+    }
+  }
+
+  &[data-variant='horizontal'],
+  &[data-variant='wide'] {
+    flex-direction: row;
+    align-items: center;
+
+    .fl-word__mixeway {
+      font-size: calc(var(--fl-size) * 0.24);
+      font-weight: 600;
+      letter-spacing: 0.32em;
+      padding-left: 0.32em;
+    }
+
+    .fl-word__flow {
+      font-size: calc(var(--fl-size) * 0.52);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      margin-top: 0.04em;
+    }
+  }
+
+  &[data-variant='wide'] {
+    width: 100%;
+    --fl-gap: calc(var(--fl-size) * 0.36);
+
+    .fl-word {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .fl-word__mixeway {
+      font-size: clamp(0.7rem, calc(var(--fl-size) * 0.22), 1.15rem);
+      letter-spacing: 0.38em;
+      padding-left: 0.38em;
+    }
+
+    .fl-word__flow {
+      font-size: clamp(1.75rem, calc(var(--fl-size) * 0.58), 3.4rem);
+      letter-spacing: 0.04em;
+      line-height: 0.9;
+    }
+  }
+
+  &.fl--glow .fl-mark {
+    filter: drop-shadow(0 10px 22px rgba(27, 79, 156, 0.22));
+  }
+
+  &[data-tone='dark'].fl--glow .fl-mark {
+    filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.35));
+  }
+}
+
+.fl-mark {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--fl-size);
+  height: var(--fl-size);
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.fl-orb-spin {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  will-change: transform;
+}
+
+.fl-orb {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.28), transparent 42%),
+    linear-gradient(135deg, #1b4f9c 0%, #2f8bb8 26%, #3db89a 48%, #9dcc4a 70%, #f0c93a 100%);
+}
+
+.fl-waves-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.fl-waves {
+  transform-origin: 100px 100px;
+  transform-box: view-box;
+}
+
+.fl-rule {
+  display: block;
+  flex: 0 0 auto;
+  width: 1px;
+  height: calc(var(--fl-size) * 0.72);
+  background: var(--fl-rule);
+}
+
+.fl-word {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1;
+  user-select: none;
+}
+
+.fl-word__mixeway,
+.fl-word__flow {
+  display: block;
+  color: var(--fl-word-color);
+  text-transform: uppercase;
+  white-space: nowrap;
+  font-family: Syne, 'Segoe UI', sans-serif;
+}
+
+.fl-word__mixeway {
+  color: var(--fl-word-muted);
+}
+
+.fl[data-motion='intro'] .fl-orb-spin:not(.is-settled),
+.fl[data-motion='loop'] .fl-orb-spin:not(.is-settled) {
+  animation: fl-orb-intro 1.15s ease-out both;
+}
+
+.fl[data-motion='loop'] .fl-orb-spin.is-settled:not(.is-spinning) {
+  animation: fl-orb-loop 24s linear infinite;
+}
+
+.fl[data-motion='intro'] .fl-orb-spin.is-spinning,
+.fl[data-motion='loop'] .fl-orb-spin.is-spinning {
+  animation: fl-orb-spin 1.15s ease-in-out both;
+}
+
+.fl[data-motion='none'] .fl-orb-spin {
+  animation: none !important;
+}
+
+@keyframes fl-orb-intro {
+  from { transform: rotate(-150deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes fl-orb-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes fl-orb-loop {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl .fl-orb-spin {
+    animation: none !important;
+  }
+}

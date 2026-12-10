@@ -26,6 +26,7 @@ import { CommonModule } from "@angular/common";
 import { getNavItems, navItems } from "../../../layout/default-layout/_nav";
 import { finalize } from 'rxjs/operators';
 import { Subscription } from 'rxjs';
+import { FlowLogoComponent } from '../../../layout/flow-logo/flow-logo.component';
 
 @Component({
     selector: 'app-change-password',
@@ -50,7 +51,8 @@ import { Subscription } from 'rxjs';
         ToastComponent,
         ToastHeaderComponent,
         ToastBodyComponent,
-        ProgressComponent
+        ProgressComponent,
+        FlowLogoComponent
     ],
     templateUrl: './change-password.component.html',
     styleUrl: './change-password.component.scss'

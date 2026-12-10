@@ -20,6 +20,7 @@ import { getNavItems } from './_nav';
 import {FormBuilder} from "@angular/forms";
 import {freeSet} from "@coreui/icons";
 import {SettingsService} from "../../service/SettingsService";
+import { FlowLogoComponent } from '../flow-logo/flow-logo.component';
 
 function isOverflown(element: HTMLElement) {
   return (
@@ -48,7 +49,8 @@ function isOverflown(element: HTMLElement) {
     ShadowOnScrollDirective,
     ContainerComponent,
     RouterOutlet,
-    DefaultFooterComponent
+    DefaultFooterComponent,
+    FlowLogoComponent
   ]
 })
 export class DefaultLayoutComponent {
