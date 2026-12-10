@@ -1,55 +1,52 @@
 <div class="fl"
      [class.fl--glow]="glow"
+     [class.fl--unfolding]="unfolding"
      [attr.data-variant]="variant"
      [attr.data-motion]="motion"
      [attr.data-tone]="tone"
      [style.--fl-size]="size + 'px'">
-  <!--
-    Color field is HTML+CSS (not SVG fill). Chromium leaves SVG gradient paints
-    fixed under CSS transforms, which looked like only the rim was spinning.
-  -->
   <div class="fl-mark" role="img" aria-label="Mixeway Flow">
-    <div class="fl-orb-spin"
-         [class.is-settled]="introDone"
-         [class.is-spinning]="spinning"
-         (animationend)="onOrbAnimationEnd($event)">
-      <div class="fl-orb"></div>
+    <div class="fl-orb"></div>
+
+    <div class="fl-wave-layer" [class.is-settled]="settled">
+      <div class="fl-wave-breathe">
+        <svg class="fl-waves-svg" viewBox="0 0 200 200" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"
+             (animationend)="onWaveAnimationEnd($event)">
+          <defs>
+            <clipPath [attr.id]="uid + '-clip'">
+              <circle cx="100" cy="100" r="88"/>
+            </clipPath>
+          </defs>
+
+          <g class="fl-waves" [attr.clip-path]="ref('clip')">
+            <!-- Wave shape from commit 0a7e328 -->
+            <path class="fl-wave fl-wave--main" fill="#ffffff"
+                  d="M16 108
+                     C22 78 48 54 78 58
+                     C102 61 118 82 128 98
+                     C136 112 152 122 176 112
+                     C170 128 152 138 130 136
+                     C108 134 96 118 88 104
+                     C78 84 58 74 36 86
+                     C26 92 18 100 16 108Z"/>
+
+            <g class="fl-wave-detail">
+              <path class="fl-wave fl-wave--accent" fill="#ffffff" fill-opacity="0.88"
+                    d="M42 66
+                       C62 48 96 46 120 60
+                       C132 67 146 70 162 64
+                       C150 74 132 72 116 64
+                       C92 52 64 54 42 66Z"/>
+              <path class="fl-wave fl-wave--tail" fill="#ffffff" fill-opacity="0.7"
+                    d="M52 140
+                       C78 150 116 152 150 138
+                       C146 146 120 154 92 152
+                       C72 150 56 146 52 140Z"/>
+            </g>
+          </g>
+        </svg>
+      </div>
     </div>
-
-    <svg class="fl-waves-svg" viewBox="0 0 200 200" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <clipPath [attr.id]="uid + '-clip'">
-          <circle cx="100" cy="100" r="88"/>
-        </clipPath>
-      </defs>
-
-      <!--
-        One deliberate ribbon + a thin companion stroke.
-        Asymmetric on purpose — reads as a mark, not a liquid simulation.
-      -->
-      <g class="fl-waves" [attr.clip-path]="ref('clip')">
-        <path class="fl-wave fl-wave--ribbon" fill="#ffffff"
-              d="M16 108
-                 C22 78 48 54 78 58
-                 C102 61 118 82 128 98
-                 C136 112 152 122 176 112
-                 C170 128 152 138 130 136
-                 C108 134 96 118 88 104
-                 C78 84 58 74 36 86
-                 C26 92 18 100 16 108Z"/>
-        <path class="fl-wave fl-wave--accent" fill="#ffffff" fill-opacity="0.88"
-              d="M42 66
-                 C62 48 96 46 120 60
-                 C132 67 146 70 162 64
-                 C150 74 132 72 116 64
-                 C92 52 64 54 42 66Z"/>
-        <path class="fl-wave fl-wave--tail" fill="#ffffff" fill-opacity="0.7"
-              d="M52 140
-                 C78 150 116 152 150 138
-                 C146 146 120 154 92 152
-                 C72 150 56 146 52 140Z"/>
-      </g>
-    </svg>
   </div>
 
   @if (variant !== 'mark') {
