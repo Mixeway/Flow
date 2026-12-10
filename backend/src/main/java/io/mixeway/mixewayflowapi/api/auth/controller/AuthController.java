@@ -82,6 +82,32 @@ public class AuthController {
         }
     }
 
+    /**
+     * Clears the HttpOnly {@code flow-token} cookie. Browser JS cannot remove it, so logout must
+     * happen server-side with matching Path/Domain/Secure/HttpOnly attributes.
+     */
+    @PostMapping("/api/v1/logout")
+    public ResponseEntity<StatusDTO> logout(HttpServletRequest request, HttpServletResponse response) {
+        boolean secure = request.isSecure();
+        clearFlowTokenCookie(response, request.getServerName(), secure);
+        // Password login sets Domain; OAuth login may not — expire both variants.
+        clearFlowTokenCookie(response, null, secure);
+        SecurityContextHolder.clearContext();
+        return ResponseEntity.ok(new StatusDTO("ok"));
+    }
+
+    private void clearFlowTokenCookie(HttpServletResponse response, String domain, boolean secure) {
+        Cookie cookie = new Cookie("flow-token", "");
+        cookie.setHttpOnly(true);
+        cookie.setSecure(secure);
+        cookie.setPath("/");
+        cookie.setMaxAge(0);
+        if (domain != null && !domain.isBlank()) {
+            cookie.setDomain(domain);
+        }
+        response.addCookie(cookie);
+    }
+
     @PreAuthorize("hasAuthority('USER')")
     @PostMapping(value= "/api/v1/change-password",consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<StatusDTO> changePassword(@Valid @RequestBody PassRequestDTO passRequestDTO, Principal principal){

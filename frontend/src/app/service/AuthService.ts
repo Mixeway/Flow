@@ -14,6 +14,11 @@ export class AuthService {
     login(credentials: { password: any; rememberMe: any; username: any }): Observable<any> {
         return this.http.post<any>(this.loginUrl + '/api/v1/login', credentials, { withCredentials: true });
     }
+
+    /** Clears the HttpOnly flow-token cookie on the server — JS cannot remove it itself. */
+    logout(): Observable<any> {
+        return this.http.post<any>(this.loginUrl + '/api/v1/logout', {}, { withCredentials: true });
+    }
     hc(): Observable<any> {
         return this.http.get<any>(this.loginUrl + '/api/v1/hc',{ withCredentials: true });
     }

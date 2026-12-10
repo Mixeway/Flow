@@ -50,6 +50,7 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/api/v1/login").permitAll()
+                        .requestMatchers("/api/v1/logout").permitAll()
                         .requestMatchers("/api/v1/status").permitAll()
                         .requestMatchers("/api/v1/webhook/**").permitAll()
                         .requestMatchers("/error").permitAll()
