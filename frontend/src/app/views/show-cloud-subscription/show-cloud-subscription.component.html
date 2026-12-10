@@ -33,19 +33,10 @@
 <div class="repo-tabs-container">
     <c-card>
         <c-tabs [activeItemKey]="activeTab" (activeItemKeyChange)="onTabChange($event)">
-            <c-tabs-list variant="underline-border">
-                <button cTab [itemKey]="0">
-                    <svg cIcon name="cil-bug" class="me-2"></svg>
-                    Findings
-                </button>
-                <button cTab [itemKey]="1">
-                    <svg cIcon name="cil-chart-line" class="me-2"></svg>
-                    Overview
-                </button>
-                <button cTab [itemKey]="2">
-                    <svg cIcon name="cil-magnifying-glass" class="me-2"></svg>
-                    Scan History
-                </button>
+            <c-tabs-list variant="underline-border" class="quiet-tabs">
+                <button cTab [itemKey]="0">Findings</button>
+                <button cTab [itemKey]="1">Overview</button>
+                <button cTab [itemKey]="2">Scan history</button>
             </c-tabs-list>
             <c-tabs-content>
                 <c-tab-panel class="tab-content-panel" [itemKey]="0">
@@ -64,34 +55,7 @@
                                              [refresh]="findingsVersion"></app-repository-overview>
                 </c-tab-panel>
                 <c-tab-panel class="tab-content-panel" [itemKey]="2">
-                    <c-card class="scan-info-card" *ngIf="visitedTabs.has(2)">
-                        <c-card-header>
-                            <h5 class="mb-0">Scan History</h5>
-                        </c-card-header>
-                        <c-card-body>
-                            <div *ngIf="cloudScanInfosLoading" class="loading-container">
-                                <c-spinner color="primary"></c-spinner>
-                                <span class="loading-text">Loading scan history...</span>
-                            </div>
-                            <ngx-datatable *ngIf="!cloudScanInfosLoading"
-                                    class="bootstrap scan-datatable"
-                                    [rows]="cloudScanInfos"
-                                    [columnMode]="'force'"
-                                    [footerHeight]="50"
-                                    [headerHeight]="50"
-                                    [rowHeight]="'auto'"
-                                    [limit]="cloudScanInfoLimit"
-                                    [sorts]="[{prop: 'insertedDate', dir: 'desc'}]">
-                                <ngx-datatable-column name="Scan Date" prop="insertedDate" [width]="220">
-                                    <ng-template ngx-datatable-cell-template let-row="row">
-                                        {{ row.insertedDate | date:'medium' }}
-                                    </ng-template>
-                                </ngx-datatable-column>
-                                <ngx-datatable-column name="Critical" prop="criticalFindings" [width]="120"></ngx-datatable-column>
-                                <ngx-datatable-column name="High" prop="highFindings" [width]="120"></ngx-datatable-column>
-                            </ngx-datatable>
-                        </c-card-body>
-                    </c-card>
+                    <app-scan-history *ngIf="visitedTabs.has(2)" [rows]="cloudScanInfos" [loading]="cloudScanInfosLoading"></app-scan-history>
                 </c-tab-panel>
             </c-tabs-content>
         </c-tabs>

@@ -30,23 +30,11 @@
         <c-card class="mb-4">
             <c-card-body>
                 <c-tabs [activeItemKey]="activeTab">
-                    <c-tabs-list variant="underline-border">
-                        <button cTab [itemKey]="0" class="px-4 py-3" (click)="onTabSelected(0)">
-                            <svg cIcon name="cil-code" class="me-2"></svg>
-                            Repositories
-                        </button>
-                        <button cTab [itemKey]="1" class="px-4 py-3" (click)="onTabSelected(1)">
-                            <svg cIcon name="cil-cloud" class="me-2"></svg>
-                            Cloud Subscriptions
-                        </button>
-                        <button cTab [itemKey]="2" class="px-4 py-3" (click)="onTabSelected(2)">
-                            <svg cIcon name="cil-people" class="me-2"></svg>
-                            Teams
-                        </button>
-                        <button cTab [itemKey]="3" class="px-4 py-3" *ngIf="isAdmin" (click)="onTabSelected(3)">
-                            <svg cIcon name="cil-cloud" class="me-2"></svg>
-                            Repository Providers
-                        </button>
+                    <c-tabs-list variant="underline-border" class="quiet-tabs">
+                        <button cTab [itemKey]="0" (click)="onTabSelected(0)">Repositories</button>
+                        <button cTab [itemKey]="1" (click)="onTabSelected(1)">Cloud subscriptions</button>
+                        <button cTab [itemKey]="2" (click)="onTabSelected(2)">Teams</button>
+                        <button cTab [itemKey]="3" *ngIf="isAdmin" (click)="onTabSelected(3)">Repository providers</button>
                     </c-tabs-list>
 
                     <c-tabs-content>

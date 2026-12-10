@@ -5,6 +5,7 @@ import { RepositoryFindingsComponent } from '../show-repo/repository-findings/re
 import { RepositoryOverviewComponent } from '../show-repo/repository-overview/repository-overview.component';
 import { VulnerabilityDetailsComponent } from '../show-repo/vulnerability-details/vulnerability-details.component';
 import { AssetGlanceComponent } from '../shared/asset-glance/asset-glance.component';
+import { ScanHistoryComponent } from '../shared/scan-history/scan-history.component';
 import { RepositoryFocus } from '../show-repo/repository-info/repository-info.component';
 import { Subscription } from 'rxjs';
 import {
@@ -189,6 +190,7 @@ export interface CloudSubscriptionFindingStats {
         RepositoryOverviewComponent,
         VulnerabilityDetailsComponent,
         AssetGlanceComponent,
+        ScanHistoryComponent,
     ],
     templateUrl: './show-cloud-subscription.component.html',
     styleUrls: ['./show-cloud-subscription.component.scss'],

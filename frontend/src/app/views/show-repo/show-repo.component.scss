@@ -1,37 +1,10 @@
 // Remove custom overrides that were affecting CoreUI's native styling// Main container styles
 .repo-tabs-container {
   margin-bottom: 2rem;
-
-  // Tighten the tab strip so all tabs fit one row at desktop widths. Wrapping is left
-  // enabled deliberately: clipping the strip would hide the last tab with no affordance.
-  // This component uses ViewEncapsulation.None, so selectors are already global
-  // and ::ng-deep would make them invalid.
-  .nav.nav-underline-border,
-  [role="tablist"] {
-    .nav-link,
-    button[ctab] {
-      white-space: nowrap;
-      padding: 0.625rem 0.5rem;
-      font-size: 0.8125rem;
-
-      svg {
-        margin-right: 0.35rem !important;
-      }
-    }
-  }
 }
 
-// Remove custom tab button styling that was overriding CoreUI
-
-// Tab content styling
-.tab-content-panel {
-  padding: 1.5rem;
-}
-
-// Improve spacing for tab content
-.tab-content {
-  padding: 0.5rem;
-}
+// Tab panel padding lives in _insights.scss (.repo-tabs-container .tab-content-panel)
+// so cloud and team get the same inset under the tabs.
 
 // Empty state styling for tables
 .empty-state {
