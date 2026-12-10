@@ -28,7 +28,6 @@ import {
     TextColorDirective, ToastBodyComponent, ToastComponent, ToasterComponent, ToastHeaderComponent, TooltipDirective
 } from '@coreui/angular';
 import {IconDirective} from '@coreui/icons-angular';
-import {WidgetsBrandComponent} from '../widgets/widgets-brand/widgets-brand.component';
 import {DatePipe, DOCUMENT, NgClass, NgForOf, NgIf, NgStyle} from "@angular/common";
 import {IconSetService, IconSetModule} from "@coreui/icons-angular";
 import {brandSet, cilEnvelopeOpen, flagSet, freeSet} from "@coreui/icons";

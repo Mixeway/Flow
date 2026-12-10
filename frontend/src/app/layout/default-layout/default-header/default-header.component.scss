@@ -1,0 +1,75 @@
+﻿:host {
+  display: block;
+}
+
+:host ::ng-deep .breadcrumb {
+  margin-bottom: 0.35rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+}
+
+:host ::ng-deep .breadcrumb-item,
+:host ::ng-deep .breadcrumb-item a {
+  color: var(--cui-secondary-color);
+}
+
+:host ::ng-deep .breadcrumb-item.active {
+  color: var(--cui-body-color);
+}
+
+.plan-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2em 0.55em;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+  vertical-align: middle;
+}
+
+.plan-chip--FREE {
+  background: var(--cui-tertiary-bg);
+  color: var(--cui-secondary-color);
+  border-color: var(--cui-border-color);
+}
+
+.plan-chip--SMALL_COMPANY,
+.plan-chip--default {
+  background: color-mix(in srgb, var(--cui-primary) 12%, transparent);
+  color: var(--cui-primary);
+  border-color: color-mix(in srgb, var(--cui-primary) 22%, transparent);
+}
+
+.plan-chip--ENTERPRISE {
+  background: color-mix(in srgb, #0ca30c 12%, transparent);
+  color: #0ca30c;
+  border-color: color-mix(in srgb, #0ca30c 28%, transparent);
+}
+
+.quota-link {
+  color: var(--cui-secondary-color);
+  font-size: 0.8125rem;
+  font-weight: 500;
+
+  &:hover {
+    color: var(--cui-primary);
+  }
+}
+
+.user-initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: color-mix(in srgb, var(--cui-primary) 14%, transparent);
+  color: var(--cui-primary);
+  border: 1px solid color-mix(in srgb, var(--cui-primary) 22%, transparent);
+}

@@ -19,6 +19,21 @@ body {
   margin-left: 3px;
 }
 
+/* Flow sidebar: deep slate-navy — frames light content, lifts the orb */
+.sidebar {
+  --flow-brand: #5a9fd4;
+  --flow-sidebar-tint: #1b2430;
+  --flow-sidebar-border: #2a3544;
+  --flow-icon-well: #242e3c;
+  --flow-icon-well-hover: #2a3544;
+  --flow-icon-well-active: #313d4e;
+  --cui-sidebar-bg: #1b2430;
+  --cui-sidebar-nav-link-active-bg: rgba(255, 255, 255, 0.08);
+  --cui-sidebar-nav-link-active-icon-color: #5a9fd4;
+  background-color: #1b2430 !important;
+  background-image: none !important;
+}
+
 .sidebar-header {
   .nav-underline-border {
     --cui-nav-underline-border-link-padding-x: 1rem;

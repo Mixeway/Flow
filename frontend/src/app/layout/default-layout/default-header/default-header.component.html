@@ -21,16 +21,16 @@
               <div class="d-flex ms-auto">
 
                   <ng-container *ngIf="appInfo && appInfo.mode === 'SAAS' && appInfo.quotaInfo">
-                      <span class="ms-2 me-2">Plan:</span>
-                      <c-badge [color]="getPlanBadgeColor(appInfo.quotaInfo.planType)" class="me-3">
+                      <span class="ms-2 me-2 text-body-secondary small">Plan</span>
+                      <span class="plan-chip me-3" [ngClass]="'plan-chip--' + (appInfo.quotaInfo.planType || 'default')">
                           {{ appInfo.quotaInfo.planType }}
-                      </c-badge>
+                      </span>
 
                       <!-- Add quota summary dropdown -->
                       <c-dropdown [popperOptions]="{ placement: 'bottom-start' }" variant="nav-item">
-                          <button cDropdownToggle class="btn btn-link text-decoration-none p-0">
+                          <button cDropdownToggle class="btn btn-link text-decoration-none p-0 quota-link">
                               <svg cIcon name="cilChartPie" class="me-1"></svg>
-                              Quota Info
+                              Quota
                           </button>
                           <div cDropdownMenu class="p-3" style="width: 280px">
                               <h6 class="dropdown-header">Resource Usage</h6>
@@ -101,15 +101,8 @@
 
 <ng-template #userDropdown>
   <c-dropdown [popperOptions]="{ placement: 'bottom-start' }" variant="nav-item">
-    <button [caret]="false" cDropdownToggle class="py-0 pe-0" aria-label="Open user menu">
-      <c-avatar
-        shape="rounded-1"
-        [size]="'md'"
-        src="./assets/images/avatars/8.png"
-        status="success"
-        textColor="primary"
-        alt="User avatar"
-      />
+    <button [caret]="false" cDropdownToggle class="py-0 pe-0" aria-label="Open user menu" type="button">
+      <span class="user-initials" aria-hidden="true">{{ userInitials }}</span>
     </button>
     <ul cDropdownMenu class="pt-0 w-auto">
       <li>
