@@ -15,11 +15,13 @@ public class ValidateStatusMapper {
     /**
      * Maps a list of Finding entities to ValidateStatusDto based on severity counts.
      *
+     * @param codeRepoId Id of the repository in Flow.
      * @param findings The list of Finding entities.
      * @return A ValidateStatusDto containing the result and list of detected threats.
      */
-    public ValidateStatusDto mapFindingsToValidateStatusDto(List<Finding> findings) {
+    public ValidateStatusDto mapFindingsToValidateStatusDto(long codeRepoId, List<Finding> findings) {
         ValidateStatusDto dto = new ValidateStatusDto();
+        dto.setCodeRepoId(codeRepoId);
 
         long criticalCount = findings.stream()
                 .filter(finding -> finding.getSeverity() == Finding.Severity.CRITICAL)
@@ -64,13 +66,14 @@ public class ValidateStatusMapper {
      * Maps a single Finding entity to a Threat DTO.
      *
      * @param finding The Finding entity.
-     * @return A Threat DTO with name, location, and severity.
+     * @return A Threat DTO with name, location, severity, and scanner source.
      */
     private ValidateStatusDto.Threat mapFindingToThreat(Finding finding) {
         String name = finding.getVulnerability().getName(); // Assuming Vulnerability has a getName() method
         String location = finding.getLocation();
         String severity = finding.getSeverity().name(); // Converts enum to String
+        String source = finding.getSource() == null ? null : finding.getSource().name();
 
-        return new ValidateStatusDto.Threat(location, name, severity);
+        return new ValidateStatusDto.Threat(location, name, severity, source);
     }
 }
