@@ -1832,6 +1832,10 @@
     font-weight: 600;
     color: var(--cui-primary);
   }
+
+  .sync-interval {
+    min-width: 9.5rem;
+  }
 }
 
 .insights-ui.vulnerability-details {

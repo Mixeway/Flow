@@ -5,10 +5,13 @@ import io.mixeway.mixewayflowapi.db.entity.RepositoryProvider;
 import io.mixeway.mixewayflowapi.db.entity.Team;
 import io.mixeway.mixewayflowapi.db.repository.RepositoryProviderRepository;
 import io.mixeway.mixewayflowapi.domain.team.FindTeamService;
+import io.mixeway.mixewayflowapi.integrations.repo.service.ProviderSyncSchedule;
 import io.mixeway.mixewayflowapi.integrations.repo.service.RepositorySyncService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -34,6 +37,7 @@ public class RepositoryProviderService {
         provider.setApiUrl(dto.getApiUrl());
         provider.setEncryptedAccessToken(dto.getAccessToken());
         provider.setDefaultTeam(defaultTeam);
+        provider.setSyncIntervalHours(resolveSyncInterval(dto.getSyncIntervalHours()));
 
         RepositoryProvider savedProvider = providerRepository.save(provider);
 
@@ -44,5 +48,22 @@ public class RepositoryProviderService {
     public List<RepositoryProvider> findAll(String search) {
         String normalizedSearch = search == null ? "" : search.trim();
         return repositoryProviderRepository.findAllBySearch(normalizedSearch);
+    }
+
+    @Transactional
+    public RepositoryProvider updateSyncInterval(Long id, Integer syncIntervalHours) {
+        RepositoryProvider provider = providerRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Repository provider not found"));
+        provider.setSyncIntervalHours(resolveSyncInterval(syncIntervalHours));
+        return providerRepository.save(provider);
+    }
+
+    private static int resolveSyncInterval(Integer syncIntervalHours) {
+        int hours = syncIntervalHours == null ? ProviderSyncSchedule.DEFAULT_HOURS : syncIntervalHours;
+        if (!ProviderSyncSchedule.isAllowed(hours)) {
+            throw new IllegalArgumentException(
+                    "Sync interval must be manual (0) or one of 1, 6, 12, 24, 72, 168 hours");
+        }
+        return hours;
     }
 }
