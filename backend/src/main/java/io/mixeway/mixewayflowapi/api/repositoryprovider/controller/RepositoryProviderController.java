@@ -2,7 +2,9 @@ package io.mixeway.mixewayflowapi.api.repositoryprovider.controller;
 
 import io.mixeway.mixewayflowapi.api.repositoryprovider.dto.CreateProviderRequestDto;
 import io.mixeway.mixewayflowapi.api.repositoryprovider.dto.RepositoryProviderDto;
+import io.mixeway.mixewayflowapi.api.repositoryprovider.dto.UpdateProviderSyncIntervalRequestDto;
 import io.mixeway.mixewayflowapi.api.repositoryprovider.service.RepositoryProviderService;
+import io.mixeway.mixewayflowapi.db.entity.RepositoryProvider;
 import io.mixeway.mixewayflowapi.utils.StatusDTO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -42,5 +44,17 @@ public class RepositoryProviderController {
                 .map(RepositoryProviderDto::new)
                 .collect(Collectors.toList());
         return ResponseEntity.ok(providers);
+    }
+
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @PutMapping("/{id}/sync-interval")
+    public ResponseEntity<?> updateSyncInterval(@PathVariable Long id,
+                                                 @Valid @RequestBody UpdateProviderSyncIntervalRequestDto request) {
+        try {
+            RepositoryProvider provider = repositoryProviderService.updateSyncInterval(id, request.getSyncIntervalHours());
+            return ResponseEntity.ok(new RepositoryProviderDto(provider));
+        } catch (IllegalArgumentException e) {
+            return new ResponseEntity<>(new StatusDTO(e.getMessage()), HttpStatus.BAD_REQUEST);
+        }
     }
 }

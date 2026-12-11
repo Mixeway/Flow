@@ -24,6 +24,7 @@ import reactor.core.scheduler.Schedulers;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -38,9 +39,29 @@ public class RepositorySyncService {
     private final GitHubApiClientService gitHubApiClientService;
     private final GiteaApiClientService giteaApiClientService;
     private final BitbucketApiClientService bitbucketApiClientService;
+    private final Set<Long> syncInProgress = ConcurrentHashMap.newKeySet();
 
     @Async
     public void syncProvider(RepositoryProvider provider) {
+        Long providerId = provider.getId();
+        if (providerId != null && !syncInProgress.add(providerId)) {
+            log.info("Repository sync already running for provider {}, skipping", provider.getApiUrl());
+            return;
+        }
+        boolean subscribed = false;
+        try {
+            subscribed = syncProviderNow(provider);
+        } catch (RuntimeException exception) {
+            log.error("Synchronization failed to start for provider {}: {}", provider.getApiUrl(), exception.getMessage(), exception);
+            throw exception;
+        } finally {
+            if (!subscribed) {
+                releaseSync(providerId);
+            }
+        }
+    }
+
+    private boolean syncProviderNow(RepositoryProvider provider) {
         log.info("Starting repository sync for provider: {}", provider.getApiUrl());
         // String accessToken = encryptionUtil.decrypt(provider.getEncryptedAccessToken());
 
@@ -62,7 +83,7 @@ public class RepositorySyncService {
             repositoryFlux = bitbucketApiClientService.fetchAllRepositories(provider.getApiUrl(), provider.getEncryptedAccessToken());
         } else {
             log.warn("Repository sync skipped: unsupported provider type {} for {}", provider.getProviderType(), provider.getApiUrl());
-            return;
+            return false;
         }
 
         repositoryFlux
@@ -110,7 +131,15 @@ public class RepositorySyncService {
                                     e -> log.error("Failed to persist sync metadata for provider {}: {}", provider.getApiUrl(), e.getMessage(), e));
                 })
                 .doOnError(error -> log.error("Synchronization failed for provider {}: {}", provider.getApiUrl(), error.getMessage(), error))
+                .doFinally(signal -> releaseSync(provider.getId()))
                 .subscribe();
+        return true;
+    }
+
+    private void releaseSync(Long providerId) {
+        if (providerId != null) {
+            syncInProgress.remove(providerId);
+        }
     }
 
     /**

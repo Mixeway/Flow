@@ -1251,3 +1251,7 @@ UPDATE finding f
 --changeset siewer:github-advanced-security
 -- Whether scans of GitHub repositories also import the repository's code scanning, secret scanning and Dependabot alerts.
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS enable_github_advanced_security BOOLEAN NOT NULL DEFAULT FALSE;
+
+--changeset siewer:provider-sync-interval
+-- How often a saved connection pulls new repositories. 0 means it is not synced on a schedule.
+ALTER TABLE repository_providers ADD COLUMN IF NOT EXISTS sync_interval_hours INT NOT NULL DEFAULT 24;
