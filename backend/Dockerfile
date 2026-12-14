@@ -109,10 +109,10 @@ RUN mkdir -p /opt/bearer && \
     tar -xzf bearer-rules.tar.gz -C /opt/bearer --strip-components=1 && \
     rm bearer-rules.tar.gz
 
-RUN wget -q https://github.com/zaproxy/zaproxy/releases/download/v2.16.1/ZAP_2.16.1_Linux.tar.gz && \
-    tar -xzf ZAP_2.16.1_Linux.tar.gz && \
-    rm ZAP_2.16.1_Linux.tar.gz && \
-    mv ZAP_2.16.1 /opt/zap
+RUN wget -q https://github.com/zaproxy/zaproxy/releases/download/v2.17.1/ZAP_2.17.1_Linux.tar.gz && \
+    tar -xzf ZAP_2.17.1_Linux.tar.gz && \
+    rm ZAP_2.17.1_Linux.tar.gz && \
+    mv ZAP_2.17.1 /opt/zap
 
 RUN mkdir /opt/kics
 COPY --from=kics /app/bin/kics /usr/local/bin/kics
