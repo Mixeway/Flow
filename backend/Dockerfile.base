@@ -83,10 +83,10 @@ RUN mkdir -p /opt/bearer && \
     rm bearer-rules.tar.gz
 
 # ── ZAP ──────────────────────────────────────────────────────
-RUN wget -q https://github.com/zaproxy/zaproxy/releases/download/v2.16.1/ZAP_2.16.1_Linux.tar.gz && \
-    tar -xzf ZAP_2.16.1_Linux.tar.gz && \
-    rm ZAP_2.16.1_Linux.tar.gz && \
-    mv ZAP_2.16.1 /opt/zap
+RUN wget -q https://github.com/zaproxy/zaproxy/releases/download/v2.17.1/ZAP_2.17.1_Linux.tar.gz && \
+    tar -xzf ZAP_2.17.1_Linux.tar.gz && \
+    rm ZAP_2.17.1_Linux.tar.gz && \
+    mv ZAP_2.17.1 /opt/zap
 
 # ── KICS ─────────────────────────────────────────────────────
 RUN mkdir /opt/kics
