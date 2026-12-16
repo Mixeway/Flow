@@ -22,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -93,6 +94,14 @@ class PipelineSbomScanTest {
 
         sbomDir = Files.createTempDirectory("flow-sbom-test-");
         Files.writeString(sbomDir.resolve("sbom.json"), "{}");
+
+        // @InjectMocks does not run @PostConstruct, and the @Value pool sizes stay at 0.
+        ReflectionTestUtils.setField(scanManagerService, "executorThreads", 2);
+        ReflectionTestUtils.setField(scanManagerService, "scanExecutorThreads", 8);
+        ReflectionTestUtils.setField(scanManagerService, "maxConcurrentScans", 4);
+        ReflectionTestUtils.setField(scanManagerService, "scanTimeoutMinutes", 1);
+        ReflectionTestUtils.setField(scanManagerService, "scanOverallTimeoutMinutes", 1);
+        scanManagerService.initScanPools();
     }
 
     @AfterEach
