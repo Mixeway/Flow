@@ -40,10 +40,6 @@ public class SecretsService {
     @Value("${scan.timeout-minutes:30}")
     private int scanTimeoutMinutes;
 
-    /** Hard timeout (minutes) for the gitleaks / filtering processes; overridable via SCAN_TIMEOUT_MINUTES. */
-    @Value("${scan.timeout-minutes:30}")
-    private int scanTimeoutMinutes;
-
     /**
      * Runs the GitLeaks secret scanning tool on the specified code repository and branch, processes the scan results,
      * and saves any detected secrets as findings.
