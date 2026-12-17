@@ -71,7 +71,7 @@
                                     <input type="search" class="filter-input repo-search" aria-label="Search repository providers"
                                            placeholder="Search by provider, URL or team" [value]="providerSearchTerm"
                                            (input)="updateProviderFilter($event)">
-                                    <span class="muted small">Saved connections add every repository their token can read to their team.
+                                    <span class="muted small">Saved connections add every repository their token can read to their team, on the schedule you set here.
                                         Add one from <button type="button" class="link-button inline" (click)="wizard.open()">Add repositories</button>.</span>
                                 </div>
                                 <div class="table-scroll" [class.refreshing]="isProvidersTabLoading()">
@@ -82,6 +82,7 @@
                                             <th>Instance</th>
                                             <th>Adds to team</th>
                                             <th class="num">Repositories</th>
+                                            <th>Sync every</th>
                                             <th>Last sync</th>
                                         </tr>
                                         </thead>
@@ -91,10 +92,19 @@
                                             <td><a [href]="provider.apiUrl" target="_blank" rel="noopener" class="repo-url">{{ provider.apiUrl }}</a></td>
                                             <td class="muted">{{ provider.defaultTeamName || '–' }}</td>
                                             <td class="num">{{ provider.syncedRepoCount || 0 }}</td>
+                                            <td>
+                                                <select class="filter-input small sync-interval"
+                                                        [attr.aria-label]="'How often ' + provider.apiUrl + ' syncs'"
+                                                        [ngModel]="provider.syncIntervalHours ?? 24"
+                                                        (ngModelChange)="updateProviderSyncInterval(provider, $event)"
+                                                        [disabled]="isProviderSyncSaving(provider.id)">
+                                                    <option *ngFor="let option of syncIntervalOptions" [ngValue]="option.hours">{{ option.label }}</option>
+                                                </select>
+                                            </td>
                                             <td [class.stale]="!provider.lastSyncDate">{{ provider.lastSyncDate ? (provider.lastSyncDate | date:'medium') : 'Never' }}</td>
                                         </tr>
                                         <tr *ngIf="!isProvidersTabLoading() && !providerRows.length">
-                                            <td colspan="5" class="stats-empty">
+                                            <td colspan="6" class="stats-empty">
                                                 {{ providerSearchTerm ? 'No connection matches this search.' : 'No saved connections yet.' }}
                                             </td>
                                         </tr>

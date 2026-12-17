@@ -8,7 +8,7 @@ import {
     TemplateRef,
     Output, EventEmitter
 } from '@angular/core';
-import {FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators} from '@angular/forms';
+import {FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators} from '@angular/forms';
 import {
     AvatarComponent,
     ButtonDirective,
@@ -63,7 +63,7 @@ interface TeamDto {
     standalone: true,
     imports: [
         CardComponent, CardBodyComponent,
-        RowComponent, ColComponent, ButtonDirective, IconDirective, ReactiveFormsModule,
+        RowComponent, ColComponent, ButtonDirective, IconDirective, FormsModule, ReactiveFormsModule,
         CardHeaderComponent,
         ModalComponent, ModalHeaderComponent, ModalBodyComponent,
         ModalFooterComponent, InputGroupComponent, InputGroupTextDirective,
@@ -112,6 +112,17 @@ export class DashboardComponent implements OnInit {
     teamsVersion = 0;
     providerSearchTerm = '';
     private providerSearchDebounceTimer?: ReturnType<typeof setTimeout>;
+    private providerSyncSaving = new Set<number>();
+    /** Same hours the API accepts. 0 turns the schedule off. */
+    readonly syncIntervalOptions = [
+        { hours: 0, label: 'Off' },
+        { hours: 1, label: 'Every hour' },
+        { hours: 6, label: 'Every 6 hours' },
+        { hours: 12, label: 'Every 12 hours' },
+        { hours: 24, label: 'Every day' },
+        { hours: 72, label: 'Every 3 days' },
+        { hours: 168, label: 'Every week' },
+    ];
 
     readonly #destroyRef: DestroyRef = inject(DestroyRef);
     readonly #document: Document = inject(DOCUMENT);
@@ -348,6 +359,31 @@ export class DashboardComponent implements OnInit {
 
     providerLabel(type: string): string {
         return ({ GITLAB: 'GitLab', GITHUB: 'GitHub', GITEA: 'Gitea', BITBUCKET: 'Bitbucket' } as Record<string, string>)[type] ?? type;
+    }
+
+    isProviderSyncSaving(id: number): boolean {
+        return this.providerSyncSaving.has(id);
+    }
+
+    updateProviderSyncInterval(provider: any, hours: number) {
+        const previous = provider.syncIntervalHours ?? 24;
+        if (hours === previous || this.providerSyncSaving.has(provider.id)) {
+            return;
+        }
+        this.providerSyncSaving.add(provider.id);
+        provider.syncIntervalHours = hours;
+        this.dashboardService.updateProviderSyncInterval(provider.id, hours).subscribe({
+            next: (updated) => {
+                provider.syncIntervalHours = updated?.syncIntervalHours ?? hours;
+                this.providerSyncSaving.delete(provider.id);
+                this.showToast('success', 'Sync schedule saved.');
+            },
+            error: () => {
+                provider.syncIntervalHours = previous;
+                this.providerSyncSaving.delete(provider.id);
+                this.showToast('danger', 'Could not save the sync schedule.');
+            }
+        });
     }
 
     public visibleNewTeam = false;

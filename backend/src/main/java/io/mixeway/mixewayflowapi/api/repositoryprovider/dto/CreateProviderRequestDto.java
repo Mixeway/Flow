@@ -21,4 +21,7 @@ public class CreateProviderRequestDto {
 
     @NotNull(message = "Default team ID must not be null")
     private Long defaultTeamId;
+
+    /** Hours between automatic syncs. Omitted connections sync once a day. {@code 0} turns the schedule off. */
+    private Integer syncIntervalHours;
 }

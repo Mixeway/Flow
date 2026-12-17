@@ -6,6 +6,7 @@ import io.mixeway.mixewayflowapi.db.repository.CodeRepoRepository;
 import io.mixeway.mixewayflowapi.db.repository.RepositoryProviderRepository;
 import io.mixeway.mixewayflowapi.domain.scaninfo.FindScanInfoService;
 import io.mixeway.mixewayflowapi.integrations.repo.service.GetCodeRepoInfoService;
+import io.mixeway.mixewayflowapi.integrations.repo.service.ProviderSyncSchedule;
 import io.mixeway.mixewayflowapi.integrations.repo.service.RepositoryMetadataSyncService;
 import io.mixeway.mixewayflowapi.integrations.repo.service.RepositorySyncService;
 import io.mixeway.mixewayflowapi.integrations.scanner.sca.service.SCAService;
@@ -57,9 +58,16 @@ public class ScanScheduler {
 //    }
 
 
-    @Scheduled(cron = "0 0 1 * * ?") // Every day at 1:00 AM
+    /**
+     * Each saved connection syncs on its own interval. The shortest interval is one hour,
+     * and this check runs often enough to stay within a few minutes of it.
+     */
+    @Scheduled(cron = "0 */15 * * * ?")
     public void syncAllRepositories() {
-        providerRepository.findAll().forEach(syncService::syncProvider);
+        LocalDateTime now = LocalDateTime.now();
+        providerRepository.findAll().stream()
+                .filter(provider -> ProviderSyncSchedule.isDue(provider.getSyncIntervalHours(), provider.getLastSyncDate(), now))
+                .forEach(syncService::syncProvider);
     }
 
     @Scheduled(cron = "0 30 1 * * ?") // Every day at 1:30 AM. GitLab work continues on its own thread and can run for a few hours.

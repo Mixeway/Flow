@@ -63,4 +63,6 @@ export interface SavedProvider {
   apiUrl: string;
   defaultTeamName: string;
   syncedRepoCount: number | null;
+  /** Hours between automatic syncs. 0 means the connection is not synced on a schedule. */
+  syncIntervalHours?: number;
 }

@@ -35,4 +35,11 @@ public class RepositoryProvider {
 
     @Column
     private Integer syncedRepoCount;
+
+    /**
+     * Hours between automatic repository syncs. {@code 0} keeps the connection off the schedule
+     * (it still syncs once when it is added).
+     */
+    @Column(nullable = false)
+    private int syncIntervalHours = 24;
 }

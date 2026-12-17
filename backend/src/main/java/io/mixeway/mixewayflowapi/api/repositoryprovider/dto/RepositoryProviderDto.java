@@ -16,6 +16,7 @@ public class RepositoryProviderDto {
     private String defaultTeamName;
     private LocalDateTime lastSyncDate;
     private Integer syncedRepoCount;
+    private int syncIntervalHours;
 
     public RepositoryProviderDto(RepositoryProvider provider) {
         this.id = provider.getId();
@@ -24,5 +25,6 @@ public class RepositoryProviderDto {
         this.defaultTeamName = provider.getDefaultTeam().getName();
         this.lastSyncDate = provider.getLastSyncDate();
         this.syncedRepoCount = provider.getSyncedRepoCount();
+        this.syncIntervalHours = provider.getSyncIntervalHours();
     }
 }

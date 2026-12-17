@@ -61,6 +61,14 @@ export class DashboardService {
 
     }
 
+    updateProviderSyncInterval(id: number, syncIntervalHours: number) {
+        return this.http.put<any>(
+            `${this.loginUrl}/api/v1/repository-provider/${id}/sync-interval`,
+            { syncIntervalHours },
+            { withCredentials: true }
+        );
+    }
+
     changeTeamForRepos(repoIds: any[], newTeamId: number) {
         return this.http.put<any>(this.loginUrl + '/api/v1/coderepo/bulk/change-team', {"repositoryIds":repoIds,"newTeamId":newTeamId},{ withCredentials: true });
 
