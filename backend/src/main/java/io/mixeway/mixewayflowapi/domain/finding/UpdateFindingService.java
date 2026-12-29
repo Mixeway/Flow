@@ -60,9 +60,16 @@ public class UpdateFindingService {
         int affected = findingRepository.bulkSuppressInRepoForSameVulnAndLocation(
                 codeRepoId, vulnId, location, parsedReason, suppressedUntil
         );
+        int takenOver = findingRepository.takeOverAiSuppressionsInRepo(
+                codeRepoId, vulnId, location, parsedReason, suppressedUntil
+        );
+        // The finding passed in is detached by now; keep it in step with its row if the AI had suppressed it.
+        if (finding.isSuppressedByAi()) {
+            finding.suppress(parsedReason.name(), suppressedUntil);
+        }
 
-        log.info("[UpdateFinding] Suppressed {} finding(s) across repository {} at {}",
-                affected, finding.getCodeRepo().getName(), location);
+        log.info("[UpdateFinding] Suppressed {} finding(s) and took over {} suppressed by AI across repository {} at {}",
+                affected, takenOver, finding.getCodeRepo().getName(), location);
         for (Long branchId : reviewedBranchIds) {
             eventPublisher.publishEvent(new FindingsReviewedEvent(codeRepoId, branchId));
         }
@@ -92,10 +99,14 @@ public class UpdateFindingService {
         reactivate(finding, false);
     }
 
-    /** When a person lifts a suppression the AI made, the AI stops acting on the finding. */
+    /**
+     * When a person lifts a suppression the AI made, or one of a finding the AI assessed as a false positive,
+     * the AI stops acting on the finding; otherwise the next scan would suppress it again.
+     */
     private void reactivate(Finding finding, boolean byUser) {
         // Read before the status changes: leaving SUPRESSED clears the marker.
-        boolean overridesAi = byUser && finding.isSuppressedByAi();
+        boolean overridesAi = byUser && (finding.isSuppressedByAi()
+                || finding.getAiVerificationGrade() == Finding.AiVerificationGrade.FALSE_POSITIVE);
         finding.updateStatus(Finding.Status.EXISTING, null);
         if (overridesAi) {
             finding.overrideAi();

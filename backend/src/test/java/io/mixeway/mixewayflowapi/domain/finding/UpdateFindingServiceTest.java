@@ -180,6 +180,41 @@ class UpdateFindingServiceTest {
         }
     }
 
+    @Test
+    void suppressFindingAcrossBranches_takesOverWhatAiSuppressed() {
+        Finding seed = findFindingService.findById(1L)
+                .orElseThrow(() -> new AssertionError("Seed finding 1L not found in test data"));
+        CodeRepo repo = seed.getCodeRepo();
+        Vulnerability vulnerability = seed.getVulnerability();
+        String location = "src/main/app/Takeover.java:5";
+
+        Finding byAi = sibling(repo, vulnerability, location, "feature/takeover-ai");
+        byAi.suppressByAi();
+        Finding byPerson = sibling(repo, vulnerability, location, "feature/takeover-person");
+        byPerson.suppress("WONT_FIX");
+        Finding open = sibling(repo, vulnerability, location, "feature/takeover-open");
+        byAi = findingRepository.save(byAi);
+        byPerson = findingRepository.save(byPerson);
+        open = findingRepository.save(open);
+
+        updateFindingService.suppressFindingAcrossBranches(open, repo.getId(), location, vulnerability.getId(), "ACCEPTED");
+
+        Finding takenOver = findFindingService.findById(byAi.getId()).orElseThrow();
+        assertEquals(Finding.SuppressedReason.ACCEPTED, takenOver.getSuppressedReason());
+        assertFalse(takenOver.isSuppressedByAi());
+        Finding untouched = findFindingService.findById(byPerson.getId()).orElseThrow();
+        assertEquals(Finding.SuppressedReason.WONT_FIX, untouched.getSuppressedReason());
+        Finding suppressed = findFindingService.findById(open.getId()).orElseThrow();
+        assertEquals(Finding.Status.SUPRESSED, suppressed.getStatus());
+        assertEquals(Finding.SuppressedReason.ACCEPTED, suppressed.getSuppressedReason());
+        assertFalse(suppressed.isSuppressedByAi());
+    }
+
+    private Finding sibling(CodeRepo repo, Vulnerability vulnerability, String location, String branch) {
+        return new Finding(vulnerability, null, getOrCreateCodeRepoBranchService.getOrCreateCodeRepoBranch(branch, repo),
+                repo, null, "fixture-takeover", location, Finding.Severity.HIGH, Finding.Source.SAST);
+    }
+
     /**
      * Verifies that an invalid reason does NOT suppress siblings.
      * (Adjust if your service throws on bad reason.)

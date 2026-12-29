@@ -298,6 +298,28 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
                                                  @Param("reason") Finding.SuppressedReason reason,
                                                  @Param("suppressedUntil") LocalDate suppressedUntil);
 
+    /**
+     * A person's repository-wide suppression takes over the rows the AI had suppressed. Their status does not
+     * change, so neither does the date they were suppressed.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+    update Finding f
+       set f.suppressedReason = :reason,
+           f.suppressedUntil = :suppressedUntil,
+           f.suppressedByAi = false
+     where f.codeRepo.id = :repoId
+       and f.vulnerability.id = :vulnId
+       and f.location = :location
+       and f.status = io.mixeway.mixewayflowapi.db.entity.Finding.Status.SUPRESSED
+       and f.suppressedByAi = true
+""")
+    int takeOverAiSuppressionsInRepo(@Param("repoId") Long repoId,
+                                     @Param("vulnId") Long vulnId,
+                                     @Param("location") String location,
+                                     @Param("reason") Finding.SuppressedReason reason,
+                                     @Param("suppressedUntil") LocalDate suppressedUntil);
+
     List<Finding> findByStatusAndSuppressedUntilLessThanEqual(Finding.Status status, LocalDate date);
 
     @Query("""

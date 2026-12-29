@@ -247,6 +247,62 @@ class AiSuppressionOwnershipTest {
         assertFalse(finding.isSuppressedByAi());
     }
 
+    @Test
+    void personsSuppressionTakesOverTheFindingTheAiSuppressed() {
+        Finding finding = existing(main, 1L);
+        assess(finding, Finding.AiVerificationGrade.FALSE_POSITIVE);
+
+        updateFindingService.suppressFindingAcrossBranches(finding, 3L, LOCATION, 7L, "ACCEPTED");
+
+        assertEquals(Finding.SuppressedReason.ACCEPTED, finding.getSuppressedReason());
+        assertFalse(finding.isSuppressedByAi());
+
+        assess(finding, Finding.AiVerificationGrade.TRUE_POSITIVE);
+
+        assertEquals(Finding.Status.SUPRESSED, finding.getStatus());
+    }
+
+    @Test
+    void reactivatingAPersonsSuppressionTheAiAgreedWithStaysOpen() {
+        Finding finding = existing(main, 1L);
+        finding.suppress("FALSE_POSITIVE");
+        assess(finding, Finding.AiVerificationGrade.FALSE_POSITIVE);
+        updateFindingService.reactivateAcrossBranches(finding);
+
+        scan(main, List.of(finding), finding(main));
+
+        assertEquals(Finding.Status.EXISTING, finding.getStatus());
+        assertTrue(finding.isAiOverriddenByUser());
+    }
+
+    @Test
+    void siblingsSuppressedByAPersonAndByAiAreBothBlocked() {
+        Finding onMain = graded(existing(main, 1L), Finding.AiVerificationGrade.FALSE_POSITIVE);
+        onMain.suppress("FALSE_POSITIVE");
+        Finding onFeature = existing(feature, 2L);
+        onFeature.inheritSuppression(Finding.SuppressedReason.FALSE_POSITIVE, null, true);
+        when(findingRepository.findAllByCodeRepoAndVulnerabilityAndLocation(repo, vulnerability, LOCATION))
+                .thenReturn(List.of(onMain, onFeature));
+
+        updateFindingService.reactivateAcrossBranches(onMain);
+
+        assertEquals(Finding.Status.EXISTING, onMain.getStatus());
+        assertTrue(onMain.isAiOverriddenByUser());
+        assertEquals(Finding.Status.EXISTING, onFeature.getStatus());
+        assertTrue(onFeature.isAiOverriddenByUser());
+    }
+
+    @Test
+    void reactivatingAPersonsSuppressionWithoutAnAiVerdictSetsNoBlock() {
+        Finding finding = existing(main, 1L);
+        finding.suppress("FALSE_POSITIVE");
+
+        updateFindingService.reactivateAcrossBranches(finding);
+
+        assertEquals(Finding.Status.EXISTING, finding.getStatus());
+        assertFalse(finding.isAiOverriddenByUser());
+    }
+
     private static Finding graded(Finding finding, Finding.AiVerificationGrade grade) {
         finding.setAiVerification(grade, 0.9, "r", "rec");
         return finding;
