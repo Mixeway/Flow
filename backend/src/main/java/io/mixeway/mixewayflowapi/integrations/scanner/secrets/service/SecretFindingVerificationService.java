@@ -83,7 +83,8 @@ public class SecretFindingVerificationService {
         }
 
         ExecutorService pool = Executors.newFixedThreadPool(
-                Math.max(1, Math.min(groups.size(), llmApiClient.scanConcurrency(Finding.Source.SECRETS))));
+                Math.max(1, Math.min(groups.size(), llmApiClient.scanConcurrency(Finding.Source.SECRETS))),
+                SecretFindingVerificationService::daemonThread);
         try {
             HiddenLines hidden = hiddenLines(candidates, repoDir);
             Scan scan = new Scan(candidates, hidden.texts(),
@@ -111,6 +112,13 @@ public class SecretFindingVerificationService {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** A worker that is still busy must not keep the application from stopping. */
+    private static Thread daemonThread(Runnable task) {
+        Thread thread = Executors.defaultThreadFactory().newThread(task);
+        thread.setDaemon(true);
+        return thread;
     }
 
     /** One version of a file in which the scanner reported lines. */

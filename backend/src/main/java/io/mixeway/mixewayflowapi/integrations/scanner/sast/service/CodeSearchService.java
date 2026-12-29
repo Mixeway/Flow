@@ -9,6 +9,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
+import java.time.Duration;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -58,6 +59,11 @@ public class CodeSearchService {
 
     private static final int MAX_FOUND_FILES = 40;
 
+    private static final String SEARCH_STOPPED = "Search stopped: the pattern took too long to match.";
+
+    /** How long one search may match before it is stopped; not final for the tests only. */
+    Duration searchTimeLimit = Duration.ofSeconds(15);
+
     /**
      * Search source files under {@code repoDir} for a regex (or literal fallback) pattern.
      *
@@ -97,6 +103,7 @@ public class CodeSearchService {
 
         record MatchEntry(String relPath, int lineNo, String lineText) {}
         List<MatchEntry> matches = new java.util.ArrayList<>();
+        SearchGuard guard = new SearchGuard(searchTimeLimit);
         int scannedFiles = 0;
         try (Stream<Path> walk = Files.walk(base)) {
             Iterator<Path> it = walk.iterator();
@@ -126,7 +133,7 @@ public class CodeSearchService {
                 String rel = relPath.toString().replace('\\', '/');
                 int perFile = 0;
                 for (int i = 0; i < lines.size() && matches.size() < MAX_MATCHES && perFile < MAX_MATCHES_PER_FILE; i++) {
-                    if (regex.matcher(lines.get(i)).find()) {
+                    if (regex.matcher(guard.watch(lines.get(i))).find()) {
                         matches.add(new MatchEntry(rel, i + 1, clip(lines.get(i).trim())));
                         perFile++;
                     }
@@ -134,6 +141,9 @@ public class CodeSearchService {
             }
         } catch (IOException e) {
             return "Search failed: " + e.getMessage();
+        } catch (SearchStoppedException e) {
+            log.warn("[CodeSearchService] searchRepo stopped for a pattern of {} characters", pattern.length());
+            return SEARCH_STOPPED;
         } catch (Exception e) {
             // Defensive: never let a tool call bubble an exception into the LLM loop.
             // The pattern may hold a secret's value.
@@ -308,6 +318,64 @@ public class CodeSearchService {
             return false;
         }
         return SOURCE_EXT.contains(name.substring(dot + 1).toLowerCase(Locale.ROOT));
+    }
+
+    /** Thrown out of a match that has to end; a regular expression offers no other way to stop it. */
+    private static final class SearchStoppedException extends RuntimeException {
+        private SearchStoppedException() {
+            super(SEARCH_STOPPED, null, false, false);
+        }
+    }
+
+    /**
+     * Ends the matching of one search when its thread is interrupted or its time is up. The pattern comes from the
+     * model and may backtrack for ever, but it reads the text character by character, which is where this checks.
+     */
+    private static final class SearchGuard {
+        /** Reading the clock on every character would slow every search down. */
+        private static final int CALLS_PER_CLOCK_CHECK = 4096;
+
+        private final long startedAt = System.nanoTime();
+        private final long limitNanos;
+        private int calls;
+
+        private SearchGuard(Duration limit) {
+            this.limitNanos = limit.toNanos();
+        }
+
+        private CharSequence watch(String text) {
+            return new WatchedText(text, this);
+        }
+
+        private void check() {
+            if (Thread.currentThread().isInterrupted()
+                    || (++calls % CALLS_PER_CLOCK_CHECK == 0 && System.nanoTime() - startedAt > limitNanos)) {
+                throw new SearchStoppedException();
+            }
+        }
+    }
+
+    private record WatchedText(String text, SearchGuard guard) implements CharSequence {
+        @Override
+        public char charAt(int index) {
+            guard.check();
+            return text.charAt(index);
+        }
+
+        @Override
+        public int length() {
+            return text.length();
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return new WatchedText(text.substring(start, end), guard);
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
     }
 
     private String clip(String line) {

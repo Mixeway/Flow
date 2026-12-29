@@ -740,6 +740,20 @@ class SecretFindingVerificationServiceTest {
         verify(createFindingService, after(200).never()).saveSecretAssessment(any(), any(), any());
     }
 
+    @Test
+    void workersDoNotKeepTheApplicationAlive() throws IOException {
+        write("app.env", "A=" + VALUE + "\n");
+        AtomicBoolean daemon = new AtomicBoolean();
+        when(llm.chatCompletion(anyList(), anyBoolean(), any())).thenAnswer(call -> {
+            daemon.set(Thread.currentThread().isDaemon());
+            return new LlmResponse(verdict("REAL_SECRET", 0.9), 0, 0);
+        });
+
+        assess(candidate(VALUE, "app.env", 1));
+
+        assertTrue(daemon.get());
+    }
+
     // Helpers
 
     private void assess(SecretCandidate... candidates) {

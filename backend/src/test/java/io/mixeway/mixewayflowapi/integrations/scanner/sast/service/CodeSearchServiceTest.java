@@ -8,15 +8,22 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CodeSearchServiceTest {
 
     private static final String REFUSED = "Access denied: path is outside the repository.";
+    private static final String STOPPED = "Search stopped: the pattern took too long to match.";
+    /** Backtracks for longer than anyone waits on a line of 43 letters a. */
+    private static final String ENDLESS_PATTERN = "(.*a){12}b";
 
     @TempDir
     Path repo;
@@ -112,6 +119,32 @@ class CodeSearchServiceTest {
 
         assertTrue(result.contains("inside.py:1"));
         assertFalse(result.contains("leaving.py"));
+    }
+
+    @Test
+    void interruptStopsASearchThatDoesNotEnd() throws IOException {
+        write("long.py", "a".repeat(43) + "\n");
+
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            Thread searching = Thread.currentThread();
+            CompletableFuture.runAsync(searching::interrupt, CompletableFuture.delayedExecutor(300, TimeUnit.MILLISECONDS));
+
+            String result = service.searchRepo(repo.toString(), ENDLESS_PATTERN, "");
+
+            assertEquals(STOPPED, result);
+            assertTrue(Thread.interrupted(), "the interrupt flag stays set");
+        });
+    }
+
+    @Test
+    void searchEndsAtItsTimeLimit() throws IOException {
+        write("long.py", "a".repeat(43) + "\n");
+        service.searchTimeLimit = Duration.ofMillis(200);
+
+        String result = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                () -> service.searchRepo(repo.toString(), ENDLESS_PATTERN, ""));
+
+        assertEquals(STOPPED, result);
     }
 
     private void link(String relative, Path target) {
