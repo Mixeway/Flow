@@ -27,7 +27,10 @@ public final class SecretTriagePolicy {
     public record Verdict(String classification, double confidence, List<String> evidence,
                           String reasoning, String recommendation) {}
 
-    /** The file and the lines an evidence entry points at; a single line starts and ends the range. */
+    /**
+     * The file and the lines an evidence entry points at: from the smallest to the largest number of the location,
+     * columns included.
+     */
     public record Citation(String path, int startLine, int endLine) {}
 
     /** What a verdict can claim. Which kind of public value it is, the format decides and not the model. */
@@ -38,12 +41,15 @@ public final class SecretTriagePolicy {
     /** The class a rule puts in place of the claim, and what it adds to the reasoning; the sentence may be null. */
     private record Ruling(SecretClassification classification, String sentence) {}
 
+    /** The start of an evidence entry that points at lines: a path, a colon and a number, perhaps after an L. */
+    private static final Pattern CITATION = Pattern.compile("([^\\s\\p{Z}:]+):(?=[Ll]?\\d)");
+
     /**
-     * The start of an evidence entry that points at lines: {@code path:line} or a range of lines, written with any
-     * dash, {@code ..} or {@code to}. A column after a line is left unread.
+     * The next piece of what follows the colon: a number, or whatever may stand between the numbers of a location.
+     * It is read piece by piece, so that no way of naming several lines has to be known in advance.
      */
-    private static final Pattern CITATION = Pattern.compile("([^\\s\\p{Z}:]+):(\\d++)"
-            + "(?:[\\s\\p{Z}]*(?:[-\\u2010-\\u2014\\u2212]|\\.\\.|to)[\\s\\p{Z}]*(\\d++))?");
+    private static final Pattern LOCATION = Pattern.compile(
+            "\\G(?:(\\d++)|[\\s\\p{Z}Ll.,:;#\\-\\u2010-\\u2014\\u2212]|(?:to|and)(?!\\p{L}))");
 
     /** A last path segment that ends like a file name. */
     private static final Pattern EXTENSION = Pattern.compile("\\.[\\p{L}\\p{N}]{1,10}$");
@@ -184,16 +190,26 @@ public final class SecretTriagePolicy {
         while (from < evidenceEntry.length() && !isPathCharacter(evidenceEntry.codePointAt(from))) {
             from += Character.charCount(evidenceEntry.codePointAt(from));
         }
-        Matcher citation = CITATION.matcher(evidenceEntry.substring(from));
+        String entry = evidenceEntry.substring(from);
+        Matcher citation = CITATION.matcher(entry);
         if (!citation.lookingAt()) {
             return Optional.empty();
         }
         String path = normalised(withoutTrailingMarkup(citation.group(1)));
-        int start = lineNumber(citation.group(2));
-        int end = citation.group(3) == null ? start : lineNumber(citation.group(3));
-        return looksLikeAFile(path) && start >= 1 && end >= start
-                ? Optional.of(new Citation(path, start, end))
-                : Optional.empty();
+        Matcher location = LOCATION.matcher(entry).region(citation.end(), entry.length());
+        int start = Integer.MAX_VALUE;
+        int end = 0;
+        while (location.find()) {
+            if (location.group(1) != null) {
+                int line = lineNumber(location.group(1));
+                if (line == 0) {
+                    return Optional.empty();
+                }
+                start = Math.min(start, line);
+                end = Math.max(end, line);
+            }
+        }
+        return looksLikeAFile(path) ? Optional.of(new Citation(path, start, end)) : Optional.empty();
     }
 
     /** Whether an entry cites something other than the secret's own places. */
