@@ -286,8 +286,9 @@ public final class SecretRedactor {
                 if (claim == 0 || at >= claimedTo) {
                     claim = mask.newClaim(value.marker());
                 }
-                claimedTo = at + value.text().length();
-                mask.claim(claim, at, claimedTo, kept);
+                int end = at + value.text().length();
+                mask.claim(claim, Math.max(at, claimedTo), end, kept);
+                claimedTo = end;
             }
         }
     }
