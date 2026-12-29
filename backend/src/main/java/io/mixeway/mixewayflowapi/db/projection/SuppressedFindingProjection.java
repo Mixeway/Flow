@@ -14,4 +14,5 @@ public interface SuppressedFindingProjection {
     String getFingerprint();
     Finding.SuppressedReason getSuppressedReason();
     LocalDate getSuppressedUntil();
+    Boolean getSuppressedByAi();
 }

@@ -1255,3 +1255,22 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS enable_github_advanced_security BO
 --changeset siewer:provider-sync-interval
 -- How often a saved connection pulls new repositories. 0 means it is not synced on a schedule.
 ALTER TABLE repository_providers ADD COLUMN IF NOT EXISTS sync_interval_hours INT NOT NULL DEFAULT 24;
+
+--changeset siewer:secrets-llm-triage
+-- The severity the scanner reported, kept while an AI assessment holds the finding at a lower one; null when they are the same.
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS original_severity VARCHAR(20);
+-- What the AI assessment found the flagged value to be.
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS ai_classification VARCHAR(30);
+-- The suppression in force was made by the AI assessment, not by a person.
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS suppressed_by_ai BOOLEAN NOT NULL DEFAULT FALSE;
+-- A person re-activated a finding the AI had suppressed; the AI no longer suppresses it or lowers its severity.
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS ai_overridden_by_user BOOLEAN NOT NULL DEFAULT FALSE;
+-- Suppressions the AI made so far are recognised by the comment it left, in either wording used.
+UPDATE finding f
+   SET suppressed_by_ai = TRUE
+ WHERE f.status = 'SUPRESSED' AND f.suppressed_reason = 'FALSE_POSITIVE'
+   AND EXISTS (SELECT 1 FROM comment c
+                WHERE c.finding_id = f.id
+                  AND c.message IN ('Assessed and suppressed by AI', 'Ocenione przez AI'));
+-- Whether secret values go to the Secrets LLM unmasked; meant for a model hosted locally.
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS secrets_llm_send_raw_value BOOLEAN NOT NULL DEFAULT FALSE;

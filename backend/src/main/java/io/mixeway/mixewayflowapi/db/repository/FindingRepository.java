@@ -190,7 +190,8 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
            f.location as location,
            f.fingerprint as fingerprint,
            f.suppressedReason as suppressedReason,
-           f.suppressedUntil as suppressedUntil
+           f.suppressedUntil as suppressedUntil,
+           f.suppressedByAi as suppressedByAi
       from Finding f
      where f.codeRepo = :codeRepo
        and f.status = io.mixeway.mixewayflowapi.db.entity.Finding.Status.SUPRESSED

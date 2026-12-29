@@ -4,7 +4,6 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import lombok.ToString;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -21,7 +20,6 @@ import java.util.List;
 @Getter
 @ToString(onlyExplicitlyIncluded = true)
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-@RequiredArgsConstructor
 @Table(name = "finding")
 public final class Finding {
 
@@ -93,7 +91,15 @@ public final class Finding {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @ToString.Include
-    private final Severity severity;
+    private Severity severity;
+
+    /**
+     * The severity the scanner reported, kept while an AI assessment holds the finding at a lower one; null when
+     * they are the same.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "original_severity", length = 20)
+    private Severity originalSeverity;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -127,6 +133,18 @@ public final class Finding {
 
     @Column(name = "ai_verification_recommendation", columnDefinition = "TEXT")
     private String aiVerificationRecommendation;
+
+    /** What the AI assessment found the flagged value to be. */
+    @Column(name = "ai_classification", length = 30)
+    private String aiClassification;
+
+    /** The suppression in force was made by the AI assessment, not by a person. */
+    @Column(name = "suppressed_by_ai", nullable = false)
+    private boolean suppressedByAi;
+
+    /** A person re-activated a finding the AI had suppressed; the AI no longer suppresses it or lowers its severity. */
+    @Column(name = "ai_overridden_by_user", nullable = false)
+    private boolean aiOverriddenByUser;
 
     @CreationTimestamp
     @Column(name = "inserted_date", nullable = false, updatable = false)
@@ -237,6 +255,7 @@ public final class Finding {
         }
         if (previous == Status.SUPRESSED) {
             this.suppressedAt = null;
+            this.suppressedByAi = false;
         }
         if (newStatus == Status.REMOVED) {
             this.resolvedAt = now;
@@ -280,12 +299,53 @@ public final class Finding {
                 .findFirst()
                 .ifPresent(suppressedReason -> {
                     this.suppressedReason = suppressedReason;
+                    this.suppressedByAi = false;
                     changeStatus(Status.SUPRESSED);
                 });
         if (this.status == Status.SUPRESSED) {
             this.suppressedUntil = suppressedUntil;
         }
     }
+
+    /** Suppresses the finding as a false positive on behalf of the AI assessment. */
+    public void suppressByAi() {
+        suppress(SuppressedReason.FALSE_POSITIVE.name());
+        this.suppressedByAi = true;
+    }
+
+    /** Takes over a suppression in force on the same finding elsewhere, along with who made it. */
+    public void inheritSuppression(SuppressedReason reason, LocalDate until, boolean madeByAi) {
+        updateStatus(Status.SUPRESSED, reason, until);
+        this.suppressedByAi = madeByAi;
+    }
+
+    /** The severity the scanner reported, whether or not the one in force has been lowered. */
+    public Severity getScannerSeverity() {
+        return originalSeverity != null ? originalSeverity : severity;
+    }
+
+    /**
+     * Moves the severity in force to the target, never above the one the scanner reported.
+     *
+     * @return true when the severity in force changed
+     */
+    public boolean adjustSeverity(Severity target) {
+        Severity scannerSeverity = getScannerSeverity();
+        // Severities are declared from the most to the least severe.
+        if (target == null || target == severity || target.compareTo(scannerSeverity) < 0) {
+            return false;
+        }
+        this.originalSeverity = target == scannerSeverity ? null : scannerSeverity;
+        this.severity = target;
+        return true;
+    }
+
+    /** A person disagreed with the AI: the scanner's severity returns and the AI stops acting on the finding. */
+    public void overrideAi() {
+        this.aiOverriddenByUser = true;
+        adjustSeverity(getScannerSeverity());
+    }
+
     public void identifyBy(String fingerprint) {
         if (fingerprint != null) {
             this.fingerprint = fingerprint;
@@ -316,6 +376,12 @@ public final class Finding {
         this.aiVerificationRecommendation = recommendation;
     }
 
+    public void setAiAssessment(AiVerificationGrade grade, Double confidence, String reasoning,
+                                String recommendation, String classification) {
+        setAiVerification(grade, confidence, reasoning, recommendation);
+        this.aiClassification = classification;
+    }
+
     public void copyAiVerificationFrom(Finding finding) {
         if (finding.getAiVerificationGrade() == null || finding.getAiVerificationGrade() == AiVerificationGrade.NOT_VERIFIED) {
             return;
@@ -324,6 +390,7 @@ public final class Finding {
         this.aiVerificationConfidence = finding.getAiVerificationConfidence();
         this.aiVerificationReasoning = finding.getAiVerificationReasoning();
         this.aiVerificationRecommendation = finding.getAiVerificationRecommendation();
+        this.aiClassification = finding.getAiClassification();
     }
 
 
