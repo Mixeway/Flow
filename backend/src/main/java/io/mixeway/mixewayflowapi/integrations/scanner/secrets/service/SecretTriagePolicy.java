@@ -38,8 +38,12 @@ public final class SecretTriagePolicy {
     /** The class a rule puts in place of the claim, and what it adds to the reasoning; the sentence may be null. */
     private record Ruling(SecretClassification classification, String sentence) {}
 
-    /** The start of an evidence entry that points at lines: {@code path:line} or {@code path:line-line}. */
-    private static final Pattern CITATION = Pattern.compile("([^\\s\\p{Z}:]+):(\\d++)(?:-(\\d++))?");
+    /**
+     * The start of an evidence entry that points at lines: {@code path:line} or a range of lines, written with any
+     * dash, {@code ..} or {@code to}. A column after a line is left unread.
+     */
+    private static final Pattern CITATION = Pattern.compile("([^\\s\\p{Z}:]+):(\\d++)"
+            + "(?:[\\s\\p{Z}]*(?:[-\\u2010-\\u2014\\u2212]|\\.\\.|to)[\\s\\p{Z}]*(\\d++))?");
 
     /** A last path segment that ends like a file name. */
     private static final Pattern EXTENSION = Pattern.compile("\\.[\\p{L}\\p{N}]{1,10}$");
@@ -227,7 +231,7 @@ public final class SecretTriagePolicy {
     }
 
     private static String normalised(String path) {
-        String result = path.replaceAll("/{2,}", "/");
+        String result = path.replace('\\', '/').replaceAll("/{2,}", "/");
         while (result.startsWith("./")) {
             result = result.substring(2);
         }

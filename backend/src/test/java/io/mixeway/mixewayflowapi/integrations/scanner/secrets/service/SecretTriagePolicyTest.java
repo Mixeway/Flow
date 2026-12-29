@@ -441,7 +441,19 @@ class SecretTriagePolicyTest {
             "**AppTest.java**:12",
             "src/test/java/AppTest.java\u200B:12",
             "src/test/java/AppTest.java:10-14",
-            "src/test/java/AppTest.java:12-12"})
+            "src/test/java/AppTest.java:12-12",
+            "src/test/java/AppTest.java:10\u201014",
+            "src/test/java/AppTest.java:10\u201114",
+            "src/test/java/AppTest.java:10\u201214",
+            "src/test/java/AppTest.java:10\u201314",
+            "src/test/java/AppTest.java:10\u201414",
+            "src/test/java/AppTest.java:10\u221214",
+            "src/test/java/AppTest.java:10 \u2013 14",
+            "src/test/java/AppTest.java:10 - 14",
+            "src/test/java/AppTest.java:10..14",
+            "src/test/java/AppTest.java:10 to 14",
+            "src\\test\\java\\AppTest.java:12",
+            "src/test/java/AppTest.java:12:5"})
     void ownLineInAnotherSpellingIsNotEnough(String citation) {
         assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
                 .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true, evidence().build())
@@ -478,6 +490,8 @@ class SecretTriagePolicyTest {
                 SecretTriagePolicy.citationOf("  `./src/test//java/AppTest.java:12` assigns it"));
         assertEquals(Optional.of(new Citation("AppTest.java", 10, 14)),
                 SecretTriagePolicy.citationOf("**AppTest.java**:10-14"));
+        assertEquals(Optional.of(new Citation("src/test/java/AppTest.java", 10, 14)),
+                SecretTriagePolicy.citationOf("src\\test\\java\\AppTest.java:10\u201314"));
         assertEquals(Optional.of(new Citation("ci/Dockerfile", 3, 3)),
                 SecretTriagePolicy.citationOf("ci/Dockerfile:3"));
         assertEquals(Optional.empty(), SecretTriagePolicy.citationOf("Dockerfile:3"));
