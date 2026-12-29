@@ -14,10 +14,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Reads the lines around a reported place, from the checkout or from the commit that held it, already masked. */
 @Component
@@ -60,13 +62,13 @@ class SecretContextReader {
 
     /**
      * The texts of the given lines, unmasked: from the commit when it is a valid one, otherwise from the working tree.
-     * Lines that cannot be read are left out.
+     * A line that cannot be read, for whatever reason, is missing from the result.
      */
-    List<String> linesAt(String repoDir, String file, String commit, Collection<Integer> numbers) {
+    Map<Integer, String> linesAt(String repoDir, String file, String commit, Collection<Integer> numbers) {
         Path root = realPath(repoDir);
         Path relative = relativePath(file);
         if (root == null || relative == null) {
-            return List.of();
+            return Map.of();
         }
         String content;
         if (isCommit(commit)) {
@@ -76,22 +78,22 @@ class SecretContextReader {
             content = inCheckout == null ? null : textOf(inCheckout);
         }
         if (content == null) {
-            return List.of();
+            return Map.of();
         }
-        String[] lines = content.split("\n", -1);
+        String[] lines = linesOf(content);
         return numbers.stream()
+                .distinct()
                 .filter(number -> number >= 1 && number <= lines.length)
-                .map(number -> lines[number - 1])
-                .toList();
+                .collect(Collectors.toMap(number -> number, number -> lines[number - 1]));
     }
 
     // The window
 
     /** The whole content is masked before the lines are picked: a key's header may stand outside the window. */
     private static String window(String content, SecretEvidence.Place place, int radius, SecretMask mask) {
-        String[] lines = (content.endsWith("\n") ? content.substring(0, content.length() - 1) : content).split("\n", -1);
+        String[] lines = linesOf(content);
         int center = Math.max(1, place.line());
-        if (content.isEmpty() || center > lines.length) {
+        if (center > lines.length) {
             return null;
         }
         StringBuilder numbered = new StringBuilder(content.length() + lines.length * 8);
@@ -120,6 +122,12 @@ class SecretContextReader {
             }
         }
         return kept;
+    }
+
+    /** A line break at the end starts no further line, and an empty content has none. */
+    private static String[] linesOf(String content) {
+        return content.isEmpty() ? new String[0]
+                : (content.endsWith("\n") ? content.substring(0, content.length() - 1) : content).split("\n", -1);
     }
 
     private static String clip(String line) {

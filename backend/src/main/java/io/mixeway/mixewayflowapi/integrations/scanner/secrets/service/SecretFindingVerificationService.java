@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -84,7 +85,9 @@ public class SecretFindingVerificationService {
         ExecutorService pool = Executors.newFixedThreadPool(
                 Math.max(1, Math.min(groups.size(), llmApiClient.scanConcurrency(Finding.Source.SECRETS))));
         try {
-            Scan scan = new Scan(candidates, hiddenLines(candidates, repoDir), SecretMask.WithheldLines.of(candidates, repoDir),
+            HiddenLines hidden = hiddenLines(candidates, repoDir);
+            Scan scan = new Scan(candidates, hidden.texts(),
+                    SecretMask.WithheldLines.of(candidates, hidden.unreadable(), repoDir),
                     llmApiClient.sendsRawSecretValues(), repoDir, codeRepo.getName(), branch, pool::isShutdown);
             List<Callable<Void>> tasks = new ArrayList<>();
             for (SecretGroup group : groups) {
@@ -113,22 +116,32 @@ public class SecretFindingVerificationService {
     /** One version of a file in which the scanner reported lines. */
     private record FileVersion(String file, String commit) {}
 
+    /** The texts to hide wherever they appear, and the candidates whose line gave none because it could not be read. */
+    private record HiddenLines(List<String> texts, List<SecretCandidate> unreadable) {}
+
     /**
      * The lines of the candidates that have neither a value nor a matched text. Their numbers hold for the reported
      * commit only, so the text is what finds such a line where it has moved to.
      */
-    private List<String> hiddenLines(List<SecretCandidate> candidates, String repoDir) {
-        Map<FileVersion, Set<Integer>> reported = candidates.stream()
+    private HiddenLines hiddenLines(List<SecretCandidate> candidates, String repoDir) {
+        Map<FileVersion, List<SecretCandidate>> reported = candidates.stream()
                 .filter(candidate -> SecretMask.knownText(candidate) == null)
-                .collect(Collectors.groupingBy(candidate -> new FileVersion(candidate.file(), candidate.commit()),
-                        Collectors.mapping(SecretCandidate::line, Collectors.toSet())));
-        return reported.entrySet().stream()
-                .flatMap(entry -> contextReader.linesAt(repoDir, entry.getKey().file(), entry.getKey().commit(),
-                        entry.getValue()).stream())
-                .map(String::trim)
-                .filter(line -> line.length() >= MIN_HIDDEN_LINE_LENGTH)
-                .distinct()
-                .toList();
+                .collect(Collectors.groupingBy(candidate -> new FileVersion(candidate.file(), candidate.commit())));
+        Set<String> texts = new LinkedHashSet<>();
+        List<SecretCandidate> unreadable = new ArrayList<>();
+        reported.forEach((version, inVersion) -> {
+            Map<Integer, String> lines = contextReader.linesAt(repoDir, version.file(), version.commit(),
+                    inVersion.stream().map(SecretCandidate::line).toList());
+            for (SecretCandidate candidate : inVersion) {
+                String line = lines.get(candidate.line());
+                if (line == null) {
+                    unreadable.add(candidate);
+                } else if (line.trim().length() >= MIN_HIDDEN_LINE_LENGTH) {
+                    texts.add(line.trim());
+                }
+            }
+        });
+        return new HiddenLines(List.copyOf(texts), unreadable);
     }
 
     private void assessAndSave(SecretGroup group, int number, Scan scan) {
@@ -239,7 +252,8 @@ public class SecretFindingVerificationService {
                 yield mask.redactHits(revealed.equals(pattern) ? hits : hits.replace(revealed, pattern));
             }
             case "read_file" -> {
-                String path = answer.text("path");
+                // The code search trims the path as well: both calls must mean the same file.
+                String path = answer.text("path").trim();
                 yield mask.redactLines(path, codeSearchService.readFile(repoDir, path,
                         answer.number("start_line"), answer.number("end_line")));
             }

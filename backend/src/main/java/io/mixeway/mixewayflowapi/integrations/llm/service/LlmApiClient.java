@@ -285,7 +285,7 @@ public class LlmApiClient {
 
         long deadline = System.currentTimeMillis() + RETRY_WINDOW.toMillis();
         int attempt = 0;
-        while (System.currentTimeMillis() <= deadline) {
+        while (mayTryAgain(deadline)) {
             attempt++;
             long startedAt = System.currentTimeMillis();
             String responseJson = null;
@@ -305,7 +305,7 @@ public class LlmApiClient {
                     log.warn("[LlmApiClient] req#{} attempt={} elapsedMs={} HTTP 200 with null body",
                             callId, attempt, elapsedMs);
                     LlmConversationRecorder.record(messages, credentials.model, elapsedMs, attempt, "empty", "");
-                    if (System.currentTimeMillis() > deadline) {
+                    if (!mayTryAgain(deadline)) {
                         log.warn("[LlmApiClient] Empty response from LLM API after retries.");
                         return LlmResponse.empty();
                     }
@@ -378,7 +378,7 @@ public class LlmApiClient {
                 log.warn("[LlmApiClient] req#{} no choices in LLM response (attempt {})", callId, attempt);
                 LlmConversationRecorder.record(messages, credentials.model, elapsedMs, attempt,
                         "no_choices", responseJson);
-                if (System.currentTimeMillis() > deadline) {
+                if (!mayTryAgain(deadline)) {
                     log.warn("[LlmApiClient] No choices in LLM response after retries");
                     return LlmResponse.empty();
                 }
@@ -405,7 +405,7 @@ public class LlmApiClient {
                     return LlmResponse.empty();
                 }
 
-                if (System.currentTimeMillis() > deadline) {
+                if (!mayTryAgain(deadline)) {
                     log.warn("[LlmApiClient] LLM API returned HTTP {} after retries", status);
                     return LlmResponse.empty();
                 }
@@ -418,7 +418,7 @@ public class LlmApiClient {
                 LlmConversationRecorder.record(messages, credentials.model, elapsedMs, attempt,
                         e.getClass().getSimpleName(),
                         e.getMessage() == null ? "" : e.getMessage());
-                if (System.currentTimeMillis() > deadline) {
+                if (!mayTryAgain(deadline)) {
                     return LlmResponse.empty();
                 }
                 sleepBeforeRetry();
@@ -641,6 +641,11 @@ public class LlmApiClient {
             }
         }
         return "";
+    }
+
+    /** Every attempt of an interrupted thread fails at once, so its caller gets no further ones. */
+    private static boolean mayTryAgain(long deadline) {
+        return System.currentTimeMillis() <= deadline && !Thread.currentThread().isInterrupted();
     }
 
     private void sleepBeforeRetry() {

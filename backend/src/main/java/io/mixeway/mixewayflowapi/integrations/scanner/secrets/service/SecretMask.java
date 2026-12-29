@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.MatchResult;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -33,12 +35,16 @@ final class SecretMask {
      */
     private static final String STAND_IN = "LINEWITHHELD";
 
-    /** The lines withheld in a scan: by file, as {@link #canonical} names it. */
-    record WithheldLines(Path root, Map<String, Set<Integer>> byFile) {
+    /**
+     * The lines withheld in a scan, by file as {@link #canonical} names it. Of a whole file every line is withheld:
+     * it holds a secret of which nothing is known, not even where it stands now.
+     */
+    record WithheldLines(Path root, Map<String, Set<Integer>> byFile, Set<String> wholeFiles) {
 
-        static final WithheldLines NONE = new WithheldLines(null, Map.of());
+        static final WithheldLines NONE = new WithheldLines(null, Map.of(), Set.of());
 
-        static WithheldLines of(List<SecretCandidate> candidates, String repoDir) {
+        /** @param unreadable the candidates whose reported line could not be read */
+        static WithheldLines of(List<SecretCandidate> candidates, Collection<SecretCandidate> unreadable, String repoDir) {
             Path root;
             try {
                 root = Path.of(repoDir).toRealPath();
@@ -52,12 +58,33 @@ final class SecretMask {
                     byFile.computeIfAbsent(file, name -> new TreeSet<>()).add(candidate.line());
                 }
             }
-            return new WithheldLines(root, byFile);
+            Set<String> wholeFiles = unreadable.stream()
+                    .map(candidate -> canonical(root, candidate.file()))
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            return new WithheldLines(root, byFile, wholeFiles);
         }
 
-        private Set<Integer> in(String file) {
+        /** What the withheld lines of the file start with when each is numbered as {@code 12| text}. */
+        private List<Pattern> inFile(String file) {
             String name = byFile.isEmpty() ? null : canonical(root, file);
-            return name == null ? Set.of() : byFile.getOrDefault(name, Set.of());
+            return name == null ? List.of() : starts(name, "", "| ");
+        }
+
+        /** What the withheld lines start with in the {@code path:12: text} results of a search. */
+        private List<Pattern> inHits() {
+            return byFile.keySet().stream()
+                    .flatMap(name -> starts(name, name + ":", ": ").stream())
+                    .toList();
+        }
+
+        private List<Pattern> starts(String name, String before, String after) {
+            Stream<String> numbers = wholeFiles.contains(name)
+                    ? Stream.of("\\d+")
+                    : byFile.getOrDefault(name, Set.of()).stream().map(String::valueOf);
+            return numbers
+                    .map(number -> Pattern.compile("(?<![^\\n])" + Pattern.quote(before) + number + Pattern.quote(after)))
+                    .toList();
         }
 
         /** One name per file of the checkout, whatever spelling, link or letter case leads to it. */
@@ -130,41 +157,37 @@ final class SecretMask {
 
     /** Masks lines of one file, each numbered as {@code 12| text}. */
     String redactLines(String file, String numberedLines) {
-        return redactWithholding(numberedLines, withheld.in(file).stream().map(line -> line + "| ").toList());
+        return redactWithholding(numberedLines, withheld.inFile(file));
     }
 
     /** Masks the {@code path:12: text} results of a search. */
     String redactHits(String hits) {
-        return redactWithholding(hits, withheld.byFile().entrySet().stream()
-                .flatMap(entry -> entry.getValue().stream().map(line -> entry.getKey() + ":" + line + ": "))
-                .toList());
+        return redactWithholding(hits, withheld.inHits());
     }
 
     /**
      * The lines are taken out before the values are masked, since a masked key may swallow the number of the line
      * after it. Their PEM headers stay until then, as the key on the neighbouring lines is found by them.
      */
-    private String redactWithholding(String text, List<String> prefixes) {
+    private String redactWithholding(String text, List<Pattern> starts) {
         String result = text;
-        for (String prefix : prefixes) {
-            result = replaceLine(result, prefix, true);
+        for (Pattern start : starts) {
+            result = replaceLines(result, start, true);
         }
         result = redactor.redact(result);
-        for (String prefix : prefixes) {
-            result = replaceLine(result, prefix, false);
+        for (Pattern start : starts) {
+            result = replaceLines(result, start, false);
         }
         return result;
     }
 
-    /** Replaces what follows the prefix on each line that starts with it. */
-    private static String replaceLine(String text, String prefix, boolean keepPemHeaders) {
+    /** Replaces what follows the start on each line that has it. */
+    private static String replaceLines(String text, Pattern start, boolean keepPemHeaders) {
         StringBuilder out = new StringBuilder();
         int copied = 0;
-        for (int at = text.indexOf(prefix); at >= 0; at = text.indexOf(prefix, at + 1)) {
-            if (at < copied || (at > 0 && text.charAt(at - 1) != '\n')) {
-                continue;
-            }
-            int from = at + prefix.length();
+        Matcher line = start.matcher(text);
+        while (line.find()) {
+            int from = line.end();
             int to = text.indexOf('\n', from);
             to = to < 0 ? text.length() : to;
             out.append(text, copied, from)

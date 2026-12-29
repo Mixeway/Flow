@@ -457,6 +457,47 @@ class SecretFindingVerificationServiceTest {
     }
 
     @Test
+    void controlCharactersInThePathDoNotUncoverAWithheldLine() throws IOException {
+        // Too short to be hidden by its text, so only the line number protects it.
+        String hidden = "p=Zq81";
+        write("app.env", "first\n" + hidden + "\nthird\n");
+        script(readFile("\u0001app.env", 1, 10), readFile("app.env\u0008", 1, 10), readFile(" \u0001 app.env \u0002 ", 1, 10),
+                verdict("UNCERTAIN", 0.5));
+
+        assess(candidate(null, "app.env", 2));
+
+        for (int call = 1; call <= 3; call++) {
+            assertTrue(lastContent(conversations().get(call)).contains("2| " + SecretMask.WITHHELD + "\n3| third"));
+        }
+        assertNoMessageContains(hidden);
+    }
+
+    @Test
+    void fileIsWithheldWhenTheLineOfACandidateWithoutAValueCannotBeRead() throws Exception {
+        List<String> lines = List.of("alpha=11", "bravo=22", "webhook_token = " + "Vu8" + "Kq2Zr", "delta=44");
+        commitWithALineThatThenMoves("unrelated=1");
+        write("lost-commit.env", String.join("\n", lines) + "\n");
+        write("big.env", String.join("\n", lines) + "\n" + "#".repeat(1 << 20) + "\n");
+        write("other.env", "webhook_token_name=visible\n");
+        script(readFile("lost-commit.env", 1, 10), search("webhook_token"), verdict("UNCERTAIN", 0.5),
+                readFile("big.env", 1, 10), search("webhook_token"), verdict("UNCERTAIN", 0.5));
+
+        assess(candidate(null, null, "lost-commit.env", 2, "0123456789abcdef0123456789abcdef01234567"),
+                candidate(null, "big.env", 2));
+
+        verifyChatCalls(6);
+        for (String line : lines) {
+            assertNoMessageContains(line);
+        }
+        assertNoMessageContains("#####");
+        assertTrue(firstUserMessage().contains("1| " + SecretMask.WITHHELD + "\n2| " + SecretMask.WITHHELD));
+        assertTrue(lastContent(conversations().get(1)).contains("3| " + SecretMask.WITHHELD + "\n4| " + SecretMask.WITHHELD));
+        assertTrue(lastContent(conversations().get(2)).contains("lost-commit.env:3: " + SecretMask.WITHHELD));
+        assertTrue(lastContent(conversations().get(2)).contains("other.env:1: webhook_token_name=visible"));
+        assertTrue(lastContent(conversations().get(4)).contains("5| " + SecretMask.WITHHELD));
+    }
+
+    @Test
     void withheldLineNextToAPemHeaderLeavesNeitherItsTextNorTheKey() throws IOException {
         String keyLine = "MIIEow" + "IBAAKCAQEA7bq2";
         String begin = "-----BEGIN RSA PRIVATE" + " KEY-----";
