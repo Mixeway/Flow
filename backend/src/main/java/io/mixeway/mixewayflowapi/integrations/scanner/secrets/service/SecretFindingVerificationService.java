@@ -64,7 +64,8 @@ public class SecretFindingVerificationService {
 
     /** What the groups of one scan share; stopped tells that the batch is over and nothing more may be saved. */
     private record Scan(List<SecretCandidate> candidates, List<String> hiddenLines,
-                        SecretMask.WithheldLines withheld, boolean rawValues, String repoDir, String repoName, CodeRepoBranch branch, BooleanSupplier stopped) {}
+                        SecretMask.WithheldLines withheld, boolean rawValues, String repoDir, String repoName,
+                        CodeRepoBranch branch, BooleanSupplier stopped) {}
 
     /** A finished conversation: the verdict and every message that led to it, the system message first. */
     private record Conversation(Verdict verdict, List<Map<String, Object>> messages) {}

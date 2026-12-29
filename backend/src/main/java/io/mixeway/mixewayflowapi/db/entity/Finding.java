@@ -149,7 +149,10 @@ public final class Finding {
     @Column(name = "suppressed_by_ai", nullable = false)
     private boolean suppressedByAi;
 
-    /** A person re-activated a finding the AI had suppressed; the AI no longer suppresses it or lowers its severity. */
+    /**
+     * A person re-activated a finding the AI had suppressed or whose own grade is FALSE_POSITIVE; the AI no longer
+     * suppresses it or lowers its severity.
+     */
     @Column(name = "ai_overridden_by_user", nullable = false)
     private boolean aiOverriddenByUser;
 
