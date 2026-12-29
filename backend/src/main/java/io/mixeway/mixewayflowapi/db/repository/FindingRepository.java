@@ -203,6 +203,20 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
     List<Finding> findByCodeRepoBranchAndSourceAndFingerprintIn(CodeRepoBranch codeRepoBranch, Finding.Source source,
                                                                Collection<String> fingerprints);
 
+    /**
+     * Every secret finding of one value in the repository, on any branch, in any file and of any status. A row not
+     * scanned since value fingerprints exist is found by its fingerprint, which holds for one file only.
+     */
+    @Query("""
+    select f from Finding f
+     where f.codeRepo = :codeRepo
+       and f.source = io.mixeway.mixewayflowapi.db.entity.Finding.Source.SECRETS
+       and (f.fingerprint = :fingerprint or f.valueFingerprint = :valueFingerprint)
+     order by f.id
+""")
+    List<Finding> findSecretsOfValue(@Param("codeRepo") CodeRepo codeRepo, @Param("fingerprint") String fingerprint,
+                                     @Param("valueFingerprint") String valueFingerprint);
+
     /** Every secret finding of the repository that carries an AI assessment, on any branch. */
     @Query("""
     select f from Finding f

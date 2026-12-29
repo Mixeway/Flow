@@ -60,6 +60,17 @@ final class FindingFingerprint {
     }
 
     /**
+     * Fingerprint of a secret's value alone, the same in every file and for every rule. It is bound to the
+     * repository, so that equal values of two repositories cannot be told to be equal.
+     */
+    static String ofSecretValue(long codeRepoId, String secret) {
+        if (secret == null || secret.isBlank()) {
+            return null;
+        }
+        return hash("secret-value", Long.toString(codeRepoId), secret);
+    }
+
+    /**
      * Whether a decision recorded for a finding with the given fingerprint is about the same value as this one.
      * Only secrets are told apart by value: two of them on one line are two findings, and suppressing one says
      * nothing about the other. Without a fingerprint on either side there is nothing to tell them apart by.

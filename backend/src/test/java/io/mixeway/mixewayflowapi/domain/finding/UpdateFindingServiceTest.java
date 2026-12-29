@@ -6,6 +6,7 @@ import io.mixeway.mixewayflowapi.db.repository.FindingRepository;
 import io.mixeway.mixewayflowapi.db.repository.VulnerabilityRepository;
 import io.mixeway.mixewayflowapi.domain.coderepo.FindCodeRepoService;
 import io.mixeway.mixewayflowapi.domain.coderepobranch.GetOrCreateCodeRepoBranchService;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.Secret;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.runner.RunWith;
@@ -14,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.junit4.SpringRunner;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -39,6 +41,8 @@ class UpdateFindingServiceTest {
     FindingRepository findingRepository;
     @Autowired
     GetOrCreateCodeRepoBranchService getOrCreateCodeRepoBranchService;
+    @Autowired
+    CreateFindingService createFindingService;
 
     @Test
     void suppressFinding_ok() {
@@ -71,6 +75,88 @@ class UpdateFindingServiceTest {
         assertEquals(Finding.Status.EXISTING, finding.getStatus());
     }
 
+
+    @Test
+    void reactivatingASecretReachesItsValueInTheOtherFiles() {
+        CodeRepo repo = findFindingService.findById(1L).orElseThrow().getCodeRepo();
+        CodeRepoBranch main = repo.getDefaultBranch();
+        CodeRepoBranch feature = getOrCreateCodeRepoBranchService.getOrCreateCodeRepoBranch("feature/same-value", repo);
+        List<Finding> rows = scanSecrets(repo, main, secret("a.env", "value-1"), secret("b.env", "value-1"),
+                secret("a.env", "value-2"));
+        List<Finding> onFeature = scanSecrets(repo, feature, secret("b.env", "value-1"));
+        assessAsMock(main, rows);
+        assessAsMock(feature, onFeature);
+        List<Finding> all = List.of(rows.get(0), rows.get(1), rows.get(2), onFeature.get(0));
+        all.forEach(row -> assertTrue(row.isSuppressedByAi(), row.getLocation()));
+
+        updateFindingService.reactivateAcrossBranches(rows.get(0));
+
+        List<Finding> ofTheValue = List.of(rows.get(0), rows.get(1), onFeature.get(0));
+        for (Finding row : ofTheValue) {
+            assertEquals(Finding.Status.EXISTING, row.getStatus(), row.getLocation());
+            assertTrue(row.isAiOverriddenByUser(), row.getLocation());
+        }
+        assertTrue(rows.get(1).getComments().stream().anyMatch(comment -> comment.getMessage()
+                .equals("Reopened: a person re-activated this secret against the AI assessment")));
+        assertTrue(rows.get(2).isSuppressedByAi(), "Another value keeps its suppression");
+
+        assessAsMock(main, rows);
+        assessAsMock(feature, onFeature);
+
+        ofTheValue.forEach(row -> assertEquals(Finding.Status.EXISTING, row.getStatus(), row.getLocation()));
+    }
+
+    @Test
+    void reactivatingASecretLeavesAPersonsSuppressionOfItsValueElsewhere() {
+        CodeRepo repo = findFindingService.findById(1L).orElseThrow().getCodeRepo();
+        CodeRepoBranch main = repo.getDefaultBranch();
+        List<Finding> rows = scanSecrets(repo, main, secret("a.env", "value-1"), secret("b.env", "value-1"));
+        updateFindingService.suppressFinding(rows.get(1), "ACCEPTED");
+        assessAsMock(main, rows);
+
+        updateFindingService.reactivateAcrossBranches(rows.get(0));
+
+        assertEquals(Finding.Status.EXISTING, rows.get(0).getStatus());
+        assertEquals(Finding.Status.SUPRESSED, rows.get(1).getStatus());
+        assertEquals(Finding.SuppressedReason.ACCEPTED, rows.get(1).getSuppressedReason());
+        assertFalse(rows.get(1).isSuppressedByAi());
+        assertTrue(rows.get(1).isAiOverriddenByUser());
+    }
+
+    @Test
+    void valueKnownFromAnEarlierScanIsIdentifiedByTheNextOne() {
+        CodeRepo repo = findFindingService.findById(1L).orElseThrow().getCodeRepo();
+        CodeRepoBranch main = repo.getDefaultBranch();
+        List<Finding> rows = scanSecrets(repo, main, secret("a.env", "value-1"), secret("b.env", "value-1"));
+        rows.forEach(row -> ReflectionTestUtils.setField(row, "valueFingerprint", null));
+
+        scanSecrets(repo, main, secret("a.env", "value-1"), secret("b.env", "value-1"));
+        assessAsMock(main, rows);
+        updateFindingService.reactivateAcrossBranches(rows.get(1));
+
+        rows.forEach(row -> assertEquals(Finding.Status.EXISTING, row.getStatus(), row.getLocation()));
+    }
+
+    private List<Finding> scanSecrets(CodeRepo repo, CodeRepoBranch branch, Secret... secrets) {
+        List<Finding> findings = createFindingService.mapSecretsToFindings(List.of(secrets), branch, repo);
+        createFindingService.saveFindings(findings, branch, repo, Finding.Source.SECRETS, null);
+        return findings;
+    }
+
+    private void assessAsMock(CodeRepoBranch branch, List<Finding> rows) {
+        createFindingService.saveSecretAssessment(branch, rows.stream().map(CreateFindingService.SecretRow::of).toList(),
+                new SecretAssessment(SecretClassification.MOCK_OR_PLACEHOLDER, 0.9, "why", "what"));
+    }
+
+    private static Secret secret(String file, String value) {
+        Secret secret = new Secret();
+        secret.setDescription("Generic API Key");
+        secret.setRuleId("generic-api-key");
+        secret.setFile(file);
+        secret.setStartLine(3);
+        secret.setSecret(value);
+        return secret;
+    }
 
     @Test
     void suppressFindingAcrossBranches_ok() {

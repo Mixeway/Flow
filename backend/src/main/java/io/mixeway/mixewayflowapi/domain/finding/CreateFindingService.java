@@ -195,6 +195,7 @@ public class CreateFindingService {
     /** The scan reports a finding the branch already has a row for. */
     private void updateKnownFinding(Finding existingFinding, Finding newFinding, ScanContext context) {
         existingFinding.identifyBy(newFinding.getFingerprint());
+        existingFinding.identifyValueBy(newFinding.getValueFingerprint());
         // Before inheriting: the verdict the row has after this scan decides what may be inherited.
         if (newFinding.getSource() == Finding.Source.SECRETS) {
             reconcileSecretAssessment(existingFinding, context);
@@ -282,7 +283,7 @@ public class CreateFindingService {
      * A person's re-activation of a value reaches its other rows: what the AI did to them is undone, the
      * suppression it made and the severity it lowered. A suppression made by a person stays.
      */
-    private void takeOverOverride(Finding row) {
+    static void takeOverOverride(Finding row) {
         Finding.Severity previous = row.getSeverity();
         row.overrideAi();
         if (row.getSeverity() != previous) {
@@ -643,7 +644,7 @@ public class CreateFindingService {
                 || finding.getAiVerificationGrade() == Finding.AiVerificationGrade.UNCERTAIN;
     }
 
-    private void addCommentOnce(Finding finding, String message) {
+    private static void addCommentOnce(Finding finding, String message) {
         boolean alreadyThere = finding.getComments().stream()
                 .anyMatch(comment -> message.equals(comment.getMessage()));
         if (!alreadyThere) {
@@ -688,6 +689,7 @@ public class CreateFindingService {
                     Finding.Source.SECRETS
             );
             finding.identifyBy(FindingFingerprint.ofSecret(secret.getFile(), secret.getRuleId(), secret.getSecret()));
+            finding.identifyValueBy(FindingFingerprint.ofSecretValue(codeRepo.getId(), secret.getSecret()));
             return finding;
         }).collect(Collectors.toList());
     }
@@ -743,6 +745,7 @@ public class CreateFindingService {
         );
         finding.identifyBy(FindingFingerprint.ofSecret(
                 SecretScanningOccurrence.normalizedPath(occurrence.path()), alert.getSecretType(), alert.getSecret()));
+        finding.identifyValueBy(FindingFingerprint.ofSecretValue(codeRepo.getId(), alert.getSecret()));
         return finding;
     }
 

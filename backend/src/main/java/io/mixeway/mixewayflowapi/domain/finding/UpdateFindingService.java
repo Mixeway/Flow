@@ -138,8 +138,7 @@ public class UpdateFindingService {
      */
     private void reactivate(Finding finding, boolean byUser) {
         // Read before the status changes: leaving SUPRESSED clears the marker.
-        boolean overridesAi = byUser && (finding.isSuppressedByAi()
-                || finding.getAiVerificationGrade() == Finding.AiVerificationGrade.FALSE_POSITIVE);
+        boolean overridesAi = byUser && isDismissedByAi(finding);
         finding.updateStatus(Finding.Status.EXISTING, null);
         if (overridesAi) {
             finding.overrideAi();
@@ -150,17 +149,28 @@ public class UpdateFindingService {
 
     }
 
+    private static boolean isDismissedByAi(Finding finding) {
+        return finding.isSuppressedByAi()
+                || finding.getAiVerificationGrade() == Finding.AiVerificationGrade.FALSE_POSITIVE;
+    }
+
     /**
      * A person re-activates the finding together with the same vulnerability at the same location on the other
      * branches of the repository. A suppression applies to the whole repository, so one left behind on
      * another branch would be inherited again by the next scan. Another secret value on the same line is a
      * different finding and keeps its suppression.
+     * <p>
+     * The AI assesses a secret's value and acts on every place that holds it, so a person's decision against the
+     * AI reaches the same places, see {@link #overrideAiForValue}.
      */
     @Transactional
     public void reactivateAcrossBranches(Finding finding) {
         reactivate(finding, true);
         if (finding.getCodeRepo() == null || finding.getVulnerability() == null) {
             return;
+        }
+        if (finding.getSource() == Finding.Source.SECRETS && finding.getFingerprint() != null) {
+            overrideAiForValue(finding);
         }
         int reactivated = 0;
         for (Finding sibling : findingRepository.findAllByCodeRepoAndVulnerabilityAndLocation(
@@ -174,6 +184,31 @@ public class UpdateFindingService {
         if (reactivated > 0) {
             log.info("[UpdateFinding] Re-activated {} more finding(s) across repository {} at {}",
                     reactivated, finding.getCodeRepo().getName(), finding.getLocation());
+        }
+    }
+
+    /**
+     * Undoes what the AI did to the other rows of the secret's value, in every file and on every branch, and keeps
+     * the AI from doing it again. A row a person suppressed stays suppressed for that person's reason.
+     */
+    private void overrideAiForValue(Finding finding) {
+        int reopened = 0;
+        for (Finding row : findingRepository.findSecretsOfValue(
+                finding.getCodeRepo(), finding.getFingerprint(), finding.getValueFingerprint())) {
+            if (row.getId() == finding.getId() || !isDismissedByAi(row)) {
+                continue;
+            }
+            boolean reopens = row.isSuppressedByAi();
+            CreateFindingService.takeOverOverride(row);
+            findingRepository.save(row);
+            if (reopens) {
+                announceReview(row);
+                reopened++;
+            }
+        }
+        if (reopened > 0) {
+            log.info("[UpdateFinding] Re-opened {} more finding(s) of the same secret across repository {}",
+                    reopened, finding.getCodeRepo().getName());
         }
     }
 

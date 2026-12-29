@@ -88,6 +88,13 @@ public final class Finding {
     @Column(length = 64)
     private String fingerprint;
 
+    /**
+     * Identifies a secret's value within its repository whatever file or rule it was found by, which the
+     * fingerprint does not. Null for other findings and for a secret whose value is not known.
+     */
+    @Column(name = "value_fingerprint", length = 64)
+    private String valueFingerprint;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @ToString.Include
@@ -349,6 +356,12 @@ public final class Finding {
     public void identifyBy(String fingerprint) {
         if (fingerprint != null) {
             this.fingerprint = fingerprint;
+        }
+    }
+
+    public void identifyValueBy(String valueFingerprint) {
+        if (valueFingerprint != null) {
+            this.valueFingerprint = valueFingerprint;
         }
     }
 

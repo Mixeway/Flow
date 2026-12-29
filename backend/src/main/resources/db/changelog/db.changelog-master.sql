@@ -1274,3 +1274,7 @@ UPDATE finding f
                   AND c.message IN ('Assessed and suppressed by AI', 'Ocenione przez AI'));
 -- Whether secret values go to the Secrets LLM unmasked; meant for a model hosted locally.
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS secrets_llm_send_raw_value BOOLEAN NOT NULL DEFAULT FALSE;
+
+--changeset siewer:secret-value-fingerprint
+-- Identifies a secret's value within its repository whatever file or rule it was found by. Filled by the next scan.
+ALTER TABLE finding ADD COLUMN IF NOT EXISTS value_fingerprint VARCHAR(64);
