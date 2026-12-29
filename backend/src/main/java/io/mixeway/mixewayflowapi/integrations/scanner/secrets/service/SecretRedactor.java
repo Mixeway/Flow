@@ -27,7 +27,7 @@ public final class SecretRedactor {
 
     private static final Pattern PEM_HEADER = Pattern.compile("-----(BEGIN|END) [A-Z0-9 ]{1,64}-----");
     /** A line break, either real or written out as the two characters of an escape in a one-line string. */
-    private static final Pattern LINE_BREAK = Pattern.compile("\\n|\\\\[nr]");
+    private static final Pattern LINE_BREAK = Pattern.compile("[\\n\\r]|\\\\[nr]");
     /**
      * Indentation and the line number of a file excerpt ({@code 12| }, {@code 12: }) or the
      * {@code path:12: } of a search result, whose path may contain spaces.
@@ -43,8 +43,10 @@ public final class SecretRedactor {
     private static final String TRUNCATION_MARK = "…(truncated)";
     /** Shorter beginnings of a value before the truncation mark are too common in ordinary text. */
     private static final int MIN_CLIPPED_LENGTH = 4;
-    /** Well above the length the code search tools clip a line to. */
-    private static final int MAX_CLIPPED_LENGTH = 1024;
+    /** The length the code search tools clip a line to, so nothing longer stands before the mark. */
+    private static final int MAX_CLIPPED_LENGTH = 400;
+    /** A base64 piece this long followed by a semicolon is taken for key material, not for a statement. */
+    private static final int MIN_TERMINATED_KEY_LENGTH = 16;
 
     private final String secret;
     /** Longest first, so that no value hides the rest of a longer one; the group's value wins a tie. */
@@ -91,10 +93,19 @@ public final class SecretRedactor {
         values.add(new Value(text, marker, multiLine && PEM_HEADER.matcher(text).find()));
         if (multiLine) {
             LINE_BREAK.splitAsStream(text)
-                    .map(String::trim)
+                    .map(line -> withoutTrailingBackslashes(line.trim()))
                     .filter(line -> line.length() >= MIN_LINE_VALUE_LENGTH && !PEM_HEADER.matcher(line).matches())
                     .forEach(line -> values.add(new Value(line, marker, false)));
         }
+    }
+
+    /** What a break escaped twice, as in JSON inside JSON, leaves at the end of a line. */
+    private static String withoutTrailingBackslashes(String line) {
+        int end = line.length();
+        while (end > 0 && line.charAt(end - 1) == '\\') {
+            end--;
+        }
+        return line.substring(0, end);
     }
 
     /**
@@ -141,20 +152,8 @@ public final class SecretRedactor {
                 .filter(content -> KEY_MATERIAL.matcher(content).matches())
                 .findFirst()
                 .orElse(null);
-        String marker = markerFor(text.substring(begin.start(), end.end()), firstKeyLine);
-
-        int from = begin.end();
-        int to = end.start();
-        // Keep the line breaks next to the headers, so that the excerpt's line numbers stay readable.
-        Segment first = segments.get(0);
-        Segment last = segments.get(segments.size() - 1);
-        int firstBreak = text.indexOf('\n', from);
-        int lastBreak = text.lastIndexOf('\n', to - 1);
-        if (firstBreak >= 0 && firstBreak < lastBreak && first.content().isEmpty() && last.content().isEmpty()) {
-            from = firstBreak + 1;
-            to = lastBreak;
-        }
-        mask.add(from, to, marker);
+        // Everything between the headers: a narrower range can leave out body that shares a header's line.
+        mask.add(begin.end(), end.start(), markerFor(text.substring(begin.start(), end.end()), firstKeyLine));
     }
 
     /** Masks the key material that follows a lone BEGIN header, or precedes a lone END header. */
@@ -166,7 +165,8 @@ public final class SecretRedactor {
         int runStart = to;
         int runEnd = from;
         String firstKeyLine = null;
-        for (Segment segment : segments) {
+        for (int i = 0; i < segments.size(); i++) {
+            Segment segment = segments.get(i);
             String content = segment.content();
             if (content.isEmpty()) {
                 // A blank line, or only punctuation, as between concatenated strings.
@@ -178,14 +178,18 @@ public final class SecretRedactor {
                 if (firstKeyLine == null || !forward) {
                     firstKeyLine = content;
                 }
-            } else if (!forward || firstKeyLine != null || !ARMOR_HEADER.matcher(content).matches()) {
-                // Armor headers stand only between a BEGIN header and the body.
+            } else if (forward && firstKeyLine == null && ARMOR_HEADER.matcher(content).matches()) {
+                // Armor headers stand between a BEGIN header and the body. On the header's own line the
+                // body may follow them, so that line is masked from the header's end.
+                runStart = Math.min(runStart, i == 0 ? from : segment.start());
+                runEnd = Math.max(runEnd, segment.end());
+            } else {
                 break;
             }
         }
-        if (firstKeyLine != null) {
+        if (runStart < runEnd) {
             // A key on one line is recognised by its first piece: its value may have real line breaks.
-            String firstPiece = firstKeyLine.split("[ \\t]", 2)[0];
+            String firstPiece = firstKeyLine == null ? null : firstKeyLine.split("[ \\t]", 2)[0];
             mask.add(runStart, runEnd, markerFor(text.substring(runStart, runEnd), firstPiece));
         }
     }
@@ -248,14 +252,28 @@ public final class SecretRedactor {
             char last = text.charAt(end - 1);
             char before = end - 1 > start ? text.charAt(end - 2) : 0;
             boolean concatenation = last == '+' && " \"'".indexOf(before) >= 0;
-            // Only after a string: a semicolon ending a statement keeps a line of code from looking like a key.
-            boolean terminator = last == ';' && "\"'`".indexOf(before) >= 0;
+            // A semicolon ending a statement keeps a line of code from looking like a key.
+            boolean terminator = last == ';' && ("\"'`".indexOf(before) >= 0 || endsInLongKeyPiece(text, start, end - 1));
             if (!concatenation && !terminator && !Character.isWhitespace(last) && "\"'`,\\".indexOf(last) < 0) {
                 break;
             }
             end--;
         }
         return end;
+    }
+
+    private static boolean endsInLongKeyPiece(String text, int start, int end) {
+        int from = end - MIN_TERMINATED_KEY_LENGTH;
+        if (from < start) {
+            return false;
+        }
+        for (int i = from; i < end; i++) {
+            char c = text.charAt(i);
+            if (!(c < 128 && Character.isLetterOrDigit(c)) && "+/=".indexOf(c) < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void maskValues(String text, Mask mask, BitSet frame) {

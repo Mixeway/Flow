@@ -37,7 +37,7 @@ class SecretRedactorTest {
     @Test
     void pemBlockKeepsItsHeadersAndIsLabelledByItsOwner() {
         String text = "10| " + HEADER + "\n11| " + BODY_1 + "\n12| " + FOOTER + "\n";
-        String expected = "10| " + HEADER + "\n%s\n12| " + FOOTER + "\n";
+        String expected = "10| " + HEADER + "%s" + FOOTER + "\n";
 
         assertEquals(expected.formatted(SecretRedactor.OTHER_SECRET),
                 new SecretRedactor("unrelated-value", List.of(), false).redact(text));
@@ -51,7 +51,7 @@ class SecretRedactorTest {
 
         String out = new SecretRedactor(key, List.of(), false).redact(key);
 
-        assertEquals(HEADER + "\n" + SecretRedactor.SECRET + "\n" + FOOTER, out);
+        assertEquals(HEADER + SecretRedactor.SECRET + FOOTER, out);
     }
 
     @Test
@@ -182,6 +182,9 @@ class SecretRedactorTest {
 
         String endOnly = redactor.redact("  key: \"" + BODY_1 + "\\n" + BODY_2 + "\\n" + FOOTER + "\"");
         assertFalse(endOnly.contains(BODY_2));
+        // Known limit: with no BEGIN header anywhere, the piece sharing its line with `key: "` is not
+        // recognised as key material. Clipping cannot produce this, as it keeps the start of a line.
+        assertTrue(endOnly.contains(BODY_1));
     }
 
     @Test
@@ -294,6 +297,61 @@ class SecretRedactorTest {
             redactor.redact(HEADER + spaced);
             redactor.redact(spaced + FOOTER);
         });
+    }
+
+    @Test
+    void bodyOnTheHeaderLineOfAPairedBlockIsMasked() {
+        String concatenated = "\"" + HEADER + "\\n" + BODY_1 + "\\n\" +\n\"" + BODY_2 + "\\n\" +\n\"" + FOOTER + "\"\n";
+        String searchResult = "a.json:1: {\"key\": \"" + HEADER + "\\n" + BODY_1 + "\\n" + BODY_2 + CLIPPED
+                + "\nb.txt:4: unrelated\nc.pem:28: " + FOOTER + "\n";
+
+        for (String value : Arrays.asList(null, HEADER)) {
+            for (String text : List.of(concatenated, searchResult)) {
+                String out = new SecretRedactor(value, List.of(), false).redact(text);
+
+                assertFalse(out.contains(BODY_1), text);
+                assertFalse(out.contains(BODY_2), text);
+            }
+        }
+    }
+
+    @Test
+    void armorHeadersAndBodyOnOneLineAreMasked() {
+        SecretRedactor redactor = new SecretRedactor(null, List.of(), false);
+
+        for (String text : List.of(
+                PGP_HEADER + " Version: GnuPG v2 " + BODY_1 + " " + BODY_2 + CLIPPED,
+                HEADER + " Proc-Type: 4,ENCRYPTED DEK-Info: AES-128-CBC,AB12 " + BODY_1 + " " + BODY_2 + CLIPPED)) {
+            String out = redactor.redact(text);
+
+            assertFalse(out.contains(BODY_1), text);
+            assertFalse(out.contains(BODY_2), text);
+            assertTrue(out.contains(SecretRedactor.OTHER_SECRET), text);
+            assertTrue(out.endsWith(CLIPPED), text);
+        }
+    }
+
+    @Test
+    void bodyLineEndingInASemicolonIsMasked() {
+        String out = new SecretRedactor(null, List.of(), false)
+                .redact(HEADER + "\n" + LONG_1 + ";\n" + LONG_2 + ";\nint port = 5432;\n" + BODY_1 + "\n");
+
+        assertFalse(out.contains(LONG_1));
+        assertFalse(out.contains(LONG_2));
+        assertTrue(out.contains("int port = 5432;"));
+        assertTrue(out.contains(BODY_1));
+    }
+
+    @Test
+    void loneCarriageReturnAndDoubleEscapedBreaksSplitAValue() {
+        for (String separator : List.of("\r", "\\r", "\\\\n", "\\\\r\\\\n")) {
+            String key = HEADER + "\n" + String.join(separator, BODY_1, BODY_2, FOOTER);
+            String text = "  20: int a = 1;\n  21: " + BODY_1 + "\n";
+
+            String out = new SecretRedactor(key, List.of(), false).redact(text);
+
+            assertEquals("  20: int a = 1;\n  21: " + SecretRedactor.SECRET + "\n", out, separator);
+        }
     }
 
     @Test
