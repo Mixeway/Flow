@@ -45,13 +45,6 @@ public class SecretScanningAlertService {
     private final GitHubApiClientService gitHubApiClientService;
     private final CreateFindingService createFindingService;
 
-    /** The findings of {@link #candidatesMissedByFlow}. */
-    public List<Finding> findingsMissedByFlow(CodeRepo codeRepo, CodeRepoBranch codeRepoBranch, List<Finding> flowFindings) {
-        return candidatesMissedByFlow(codeRepo, codeRepoBranch, flowFindings).stream()
-                .map(SecretCandidate::finding)
-                .toList();
-    }
-
     /**
      * Open secret scanning alerts, at the files and lines Flow did not already report, as secret findings of the branch.
      * Empty unless GitHub Advanced Security is enabled. Secret scanning is not per branch, so the repository's open

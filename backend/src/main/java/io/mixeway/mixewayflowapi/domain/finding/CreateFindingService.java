@@ -694,21 +694,6 @@ public class CreateFindingService {
         }).collect(Collectors.toList());
     }
 
-    /** {@link #mapSecretScanningOccurrenceToFinding} for each occurrence, without those it cannot record. */
-    @Transactional
-    public List<Finding> mapSecretScanningOccurrencesToFindings(List<SecretScanningOccurrence> occurrences, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
-        List<Finding> findings = new ArrayList<>();
-
-        for (SecretScanningOccurrence occurrence : occurrences) {
-            Finding finding = mapSecretScanningOccurrenceToFinding(occurrence, codeRepo, codeRepoBranch);
-            if (finding != null) {
-                findings.add(finding);
-            }
-        }
-
-        return findings;
-    }
-
     /**
      * A secret scanning alert recorded the way a Gitleaks finding is. The explanation ends with the same
      * fingerprint, {@code commit:path:rule:line}, with the secret type in place of the rule. The secret itself
