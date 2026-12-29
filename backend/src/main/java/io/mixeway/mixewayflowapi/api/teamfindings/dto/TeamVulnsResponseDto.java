@@ -24,6 +24,13 @@ public class TeamVulnsResponseDto {
     String aiVerificationGrade;
     @JsonProperty("ai_verification_confidence")
     Double aiVerificationConfidence;
+    /** The scanner's severity, only while the AI assessment holds the finding at a lower one. */
+    @JsonProperty("original_severity")
+    String originalSeverity;
+    @JsonProperty("ai_classification")
+    String aiClassification;
+    @JsonProperty("ai_overridden_by_user")
+    boolean aiOverriddenByUser;
 
 
 }

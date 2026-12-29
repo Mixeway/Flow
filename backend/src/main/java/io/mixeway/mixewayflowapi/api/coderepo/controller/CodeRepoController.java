@@ -158,6 +158,19 @@ public class CodeRepoController {
     }
 
     @PreAuthorize("hasAuthority('USER')")
+    @GetMapping(value = "/api/v1/coderepo/{id}/llm-progress")
+    public ResponseEntity<SastLlmProgressDto> llmProgress(@PathVariable("id") Long id,
+                                                          @RequestParam(name = "source", required = false) String source,
+                                                          Principal principal) {
+        try {
+            return new ResponseEntity<>(codeRepoApiService.llmProgress(id, source, principal), HttpStatus.OK);
+        } catch (Exception e) {
+            log.error("[CodeRepo] Error reading LLM progress for {}", id);
+            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    @PreAuthorize("hasAuthority('USER')")
     @GetMapping(value= "/api/v1/coderepo/{id}/run")
     public ResponseEntity<StatusDTO> runScan(@PathVariable("id") Long id, Principal principal){
         try {

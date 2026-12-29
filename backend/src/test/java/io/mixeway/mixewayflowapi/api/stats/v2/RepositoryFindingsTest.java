@@ -177,6 +177,21 @@ class RepositoryFindingsTest {
     }
 
     @Test
+    void detailsCarryTheSecretAssessment() {
+        long id = controller.findings(manager, TEAM_B_REPO, null).get(0).id();
+        jdbcTemplate.update("""
+                UPDATE finding SET original_severity = 'CRITICAL', ai_classification = 'TEST_CREDENTIAL',
+                                   ai_overridden_by_user = TRUE WHERE id = ?
+                """, id);
+
+        RepositoryFindingsService.FindingDetails details = controller.finding(manager, TEAM_B_REPO, id);
+
+        assertEquals("CRITICAL", details.scannerSeverity());
+        assertEquals("TEST_CREDENTIAL", details.aiClassification());
+        assertTrue(details.aiOverriddenByUser());
+    }
+
+    @Test
     void findingsOfANamelessVulnerabilityAreNamedAfterTheirRule() {
         jdbcTemplate.update("INSERT INTO vulnerability (name, inserted_date) VALUES ('', now()) ON CONFLICT (name) DO NOTHING");
         long blank = jdbcTemplate.queryForObject("SELECT id FROM vulnerability WHERE name = ''", Long.class);

@@ -681,17 +681,12 @@ public class ScanManagerService {
         int waiting = queue.getQueue().size();
         int running = queue.getActiveCount();
         boolean llmQueued = running >= queue.getMaximumPoolSize() || waiting > 0;
-        boolean trackSastProgress = source == Finding.Source.SAST;
-        if (trackSastProgress) {
-            sastLlmProgress.queue(codeRepo.getId());
-        }
+        sastLlmProgress.queue(codeRepo.getId(), source);
         boolean repoQueued;
         try {
-            repoQueued = submitLlmEvaluation(codeRepo, codeRepoBranch, source, queue, trackSastProgress);
+            repoQueued = submitLlmEvaluation(codeRepo, codeRepoBranch, source, queue);
         } catch (RuntimeException e) {
-            if (trackSastProgress) {
-                sastLlmProgress.clear(codeRepo.getId());
-            }
+            sastLlmProgress.clear(codeRepo.getId(), source);
             throw e;
         }
         boolean queued = llmQueued || repoQueued;
@@ -706,7 +701,7 @@ public class ScanManagerService {
     }
 
     private boolean submitLlmEvaluation(CodeRepo codeRepo, CodeRepoBranch codeRepoBranch, Finding.Source source,
-                                        ThreadPoolExecutor queue, boolean trackSastProgress) {
+                                        ThreadPoolExecutor queue) {
         return repoScanQueue.submit(codeRepo.getId(), queue, () -> {
             String repoDir = llmRepoDir(codeRepo, source);
             String repoUrl = codeRepo.getRepourl();
@@ -714,9 +709,7 @@ public class ScanManagerService {
             CodeRepo.RepoType repoType = codeRepo.getType();
 
             try {
-                if (trackSastProgress) {
-                    sastLlmProgress.prepare(codeRepo.getId());
-                }
+                sastLlmProgress.prepare(codeRepo.getId(), source);
                 log.info("[ScanManagerService] LLM analysis for {} and {} started", source, repoUrl);
                 log.debug("[ScanManagerService] Starting {} LLM evaluation for [{} / {}], waiting in queue {}",
                         source, codeRepo.getRepourl(), codeRepoBranch.getName(), queue.getQueue().size());
@@ -732,9 +725,7 @@ public class ScanManagerService {
                 log.error("[ScanManagerService] {} LLM evaluation failed for [{} / {}]: {}",
                         source, codeRepo.getRepourl(), codeRepoBranch.getName(), t.getMessage(), t);
             } finally {
-                if (trackSastProgress) {
-                    sastLlmProgress.clear(codeRepo.getId());
-                }
+                sastLlmProgress.clear(codeRepo.getId(), source);
                 try {
                     cleanUp(repoDir);
                 } catch (IOException cleanupEx) {

@@ -55,9 +55,14 @@ class RepositoryFindingsService {
      * @param slaDays      days its SLA gives to fix a finding of its severity; null when none
      * @param branches     every branch of the repository with the same finding (same vulnerability and location)
      * @param history      status changes, oldest first
+     * @param scannerSeverity    the scanner's severity, only while the AI assessment holds the finding at a lower
+     *                           one; null otherwise
+     * @param aiClassification   what the AI found a secret to be; null without such an assessment
+     * @param aiOverriddenByUser a person re-activated a finding the AI had suppressed
      */
     record FindingDetails(RepositoryFinding finding, String description, String recommendation, String references,
-                          String explanation, String aiReasoning, String aiRecommendation, ComponentInfo component,
+                          String explanation, String aiReasoning, String aiRecommendation, String scannerSeverity,
+                          String aiClassification, boolean aiOverriddenByUser, ComponentInfo component,
                           String cvssVector, List<String> owasp, Integer slaDays, String criticality,
                           List<BranchPresence> branches, List<StatusEvent> history, List<CommentEntry> comments) {
     }
@@ -135,7 +140,8 @@ class RepositoryFindingsService {
         return jdbcTemplate.queryForObject("""
             SELECT v.description, v.recommendation, v.ref, v.vector, f.explanation, f.ai_verification_grade,
                    f.ai_verification_reasoning, f.ai_verification_recommendation, c.groupid, c.name AS component_name,
-                   c.version, cr.criticality, sla.days AS sla_days
+                   c.version, cr.criticality, sla.days AS sla_days, f.original_severity, f.ai_classification,
+                   f.ai_overridden_by_user
             """ + query.findingFrom() + """
               LEFT JOIN component c ON c.id = f.component_id
              """ + where, params, (rs, row) -> {
@@ -152,6 +158,8 @@ class RepositoryFindingsService {
                     verified ? blankToNull(SastDeveloperFacingReasoning.forDisplay(rs.getString("ai_verification_reasoning"))) : null,
                     verified ? blankToNull(SastDeveloperFacingReasoning.recommendationForDisplay(grade,
                             rs.getString("ai_verification_recommendation"))) : null,
+                    rs.getString("original_severity"), rs.getString("ai_classification"),
+                    rs.getBoolean("ai_overridden_by_user"),
                     componentName != null ? new ComponentInfo(blankToNull(rs.getString("groupid")), componentName, rs.getString("version")) : null,
                     blankToNull(rs.getString("vector")), owasp(params), slaDays, rs.getString("criticality"),
                     branches(params), history(params), comments(params));

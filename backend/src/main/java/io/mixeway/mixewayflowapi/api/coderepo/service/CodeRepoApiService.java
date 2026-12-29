@@ -67,11 +67,20 @@ public class CodeRepoApiService {
     }
 
     public SastLlmProgressDto sastLlmProgress(Long id, Principal principal) {
+        return llmProgress(id, null, principal);
+    }
+
+    /**
+     * @param source SAST or SECRETS; null means SAST
+     * @throws IllegalArgumentException for any other source
+     */
+    public SastLlmProgressDto llmProgress(Long id, String source, Principal principal) {
         CodeRepo repo = findCodeRepoService.findById(id, principal);
         if (repo == null) {
             throw new CodeRepoNotFoundException("Repository not found");
         }
-        SastLlmProgress.Snapshot snapshot = sastLlmProgress.get(repo.getId());
+        Finding.Source analysis = source == null ? Finding.Source.SAST : parseEvaluationSource(source);
+        SastLlmProgress.Snapshot snapshot = sastLlmProgress.get(repo.getId(), analysis);
         return new SastLlmProgressDto(snapshot.active(), snapshot.phase().name(), snapshot.analyzed(), snapshot.total());
     }
 

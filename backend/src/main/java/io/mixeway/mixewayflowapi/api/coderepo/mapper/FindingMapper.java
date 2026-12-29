@@ -24,6 +24,9 @@ public class FindingMapper {
         dto.setSuppressedUntil(finding.getSuppressedUntil() != null ? finding.getSuppressedUntil().toString() : null);
         dto.setAiVerificationGrade(finding.getAiVerificationGrade().name());
         dto.setAiVerificationConfidence(finding.getAiVerificationConfidence());
+        dto.setOriginalSeverity(finding.getOriginalSeverity() != null ? finding.getOriginalSeverity().name() : null);
+        dto.setAiClassification(finding.getAiClassification());
+        dto.setAiOverriddenByUser(finding.isAiOverriddenByUser());
         return dto;
     }
 
