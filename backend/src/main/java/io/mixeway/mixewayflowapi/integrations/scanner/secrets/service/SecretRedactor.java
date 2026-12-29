@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -74,6 +75,15 @@ public final class SecretRedactor {
         maskValues(text, mask, frame);
         maskClippedValues(text, mask, frame);
         return mask.apply(text);
+    }
+
+    /** Whether the text holds a known value in any letter case; always false in raw mode, where nothing is masked. */
+    public boolean holdsValueIgnoringCase(String text) {
+        if (sendRawValue || text == null) {
+            return false;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        return values.stream().anyMatch(value -> lower.contains(value.text().toLowerCase(Locale.ROOT)));
     }
 
     /** Puts the value back into a search pattern of the model, as a literal. */

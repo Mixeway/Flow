@@ -155,7 +155,7 @@ public class SecretFindingVerificationService {
     private void assessAndSave(SecretGroup group, int number, Scan scan) {
         try {
             SecretMask mask = SecretMask.of(group, scan.candidates(), scan.hiddenLines(), scan.withheld(), scan.rawValues());
-            SecretEvidence evidence = evidenceBuilder.build(group, scan.repoDir());
+            SecretEvidence evidence = evidenceBuilder.build(group, scan.repoDir(), mask);
             Optional<SecretAssessment> assessment = SecretTriagePolicy.decideWithoutLlm(evidence)
                     .or(() -> askTheModel(group, number, evidence, mask, scan));
             if (assessment.isPresent() && !scan.stopped().getAsBoolean() && !Thread.currentThread().isInterrupted()) {
@@ -246,7 +246,7 @@ public class SecretFindingVerificationService {
                 // Masked by the reader, which needs the whole file for it.
                 .map(place -> contextReader.around(scan.repoDir(), place, evidence.inHead(), CONTEXT_RADIUS, mask))
                 .collect(Collectors.joining("\n\n"));
-        return mask.redact(SecretTriagePrompts.evidence(group, evidence)) + "\nCONTEXT\n" + context;
+        return mask.redact(SecretTriagePrompts.evidence(group, evidence, mask::redact)) + "\nCONTEXT\n" + context;
     }
 
     /** The result as the model may see it. */

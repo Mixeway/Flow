@@ -6,10 +6,11 @@ import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvid
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** What the models that assess a secret and review the assessment are told. Nothing here masks a value. */
+/** What the models that assess a secret and review the assessment are told. The caller masks the result. */
 final class SecretTriagePrompts {
 
     private static final int MAX_LISTED_PLACES = 20;
@@ -103,8 +104,12 @@ final class SecretTriagePrompts {
     private SecretTriagePrompts() {
     }
 
-    /** The locally established facts. File names and keys come from the repository, so each is kept on one line. */
-    static String evidence(SecretGroup group, SecretEvidence evidence) {
+    /**
+     * The locally established facts. File names and keys come from the repository, so each is kept on one line.
+     *
+     * @param mask applied to paths before their unprintable characters are replaced, which would change a value
+     */
+    static String evidence(SecretGroup group, SecretEvidence evidence, UnaryOperator<String> mask) {
         StringBuilder text = new StringBuilder("FLAGGED VALUE\n");
         line(text, "scanner rules", group.candidates().stream().map(SecretCandidate::ruleId)
                 .filter(Objects::nonNull).distinct().limit(MAX_LISTED_PLACES).collect(Collectors.joining(", ")));
@@ -132,7 +137,7 @@ final class SecretTriagePrompts {
             line(text, "hosts written near it", String.join(", ", evidence.nearbyHosts()));
         }
         text.append("\nREPORTED PLACES\n");
-        evidence.places().stream().limit(MAX_LISTED_PLACES).forEach(place -> text.append(describe(place)).append('\n'));
+        evidence.places().stream().limit(MAX_LISTED_PLACES).forEach(place -> text.append(describe(place, mask)).append('\n'));
         if (evidence.places().size() > MAX_LISTED_PLACES) {
             text.append("- and ").append(evidence.places().size() - MAX_LISTED_PLACES).append(" more\n");
         }
@@ -149,8 +154,8 @@ final class SecretTriagePrompts {
                 + "recommendation: " + verdict.recommendation() + "\n";
     }
 
-    private static String describe(Place place) {
-        StringBuilder text = new StringBuilder("- ").append(oneLine(place.file())).append(':').append(place.line())
+    private static String describe(Place place, UnaryOperator<String> mask) {
+        StringBuilder text = new StringBuilder("- ").append(oneLine(mask.apply(place.file()))).append(':').append(place.line())
                 .append(" (").append(place.pathClass());
         if (place.profile() != null) {
             text.append(", environment ").append(oneLine(place.profile()));

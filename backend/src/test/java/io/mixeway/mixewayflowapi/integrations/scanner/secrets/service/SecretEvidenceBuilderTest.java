@@ -277,6 +277,14 @@ class SecretEvidenceBuilderTest {
     }
 
     @Test
+    void hostOfAUrlSecretWithoutCredentialsIsKept() throws IOException {
+        String url = "https://hooks.acme.test/services/" + RANDOM;
+        write("app.properties", "url=" + url + "\n");
+
+        assertEquals(List.of("hooks.acme.test"), evidenceOf(url).nearbyHosts());
+    }
+
+    @Test
     void unreadableFileIsSkipped() throws IOException {
         ByteArrayOutputStream blob = new ByteArrayOutputStream();
         blob.write(new byte[]{0x00, (byte) 0xFF, (byte) 0xFE});

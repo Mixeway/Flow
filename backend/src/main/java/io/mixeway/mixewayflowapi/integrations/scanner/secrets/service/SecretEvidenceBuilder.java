@@ -38,7 +38,8 @@ import java.util.stream.Stream;
 
 /**
  * Collects the {@link SecretEvidence} of a secret from its value, the scanner's candidates and the checkout.
- * It calls nothing outside the machine and logs neither values nor file content.
+ * It calls nothing outside the machine and logs neither values nor file content. Text that is changed on its way into
+ * the evidence (lower-cased, decoded, cut) is masked before that, as the changed form of a value is not recognised.
  */
 @Component
 @Log4j2
@@ -51,6 +52,8 @@ public class SecretEvidenceBuilder {
     private static final int MAX_LINE_CHARS = 2000;
     private static final int MAX_JWT_FIELDS = 20;
     private static final int MAX_JWT_TEXT = 100;
+    /** The first character of every marker that stands for a masked value. */
+    private static final char MARKER_START = SecretRedactor.SECRET.charAt(0);
     private static final Pattern UNPRINTABLE = Pattern.compile("[\\p{C}\\p{Zl}\\p{Zp}]");
 
     private static final Pattern UUID = Pattern.compile("\\p{XDigit}{8}(-\\p{XDigit}{4}){3}-\\p{XDigit}{12}");
@@ -94,6 +97,8 @@ public class SecretEvidenceBuilder {
             "(?i)\\b[a-z][a-z0-9+.\\-]{0,29}://([^\\s/?#\"'`<>\\\\,;()]*)"
                     + "|(?<![\\w.\\-])localhost(?![\\w\\-]|\\.\\w)"
                     + "|(?<![\\w.])(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?!\\w|\\.\\d)");
+    /** Where a URL's authority ends. */
+    private static final Pattern URL_PATH = Pattern.compile("[/?#]");
     private static final Pattern HOST_AND_PORT =
             Pattern.compile("(\\[[0-9a-fA-F:.]+]|[A-Za-z0-9._\\-]+)(?::(?:\\d*|\\$.*))?");
 
@@ -111,7 +116,14 @@ public class SecretEvidenceBuilder {
         }
     }
 
-    public SecretEvidence build(SecretGroup group, String repoDir) {
+    /** The evidence of a group whose scan reported nothing else. */
+    SecretEvidence build(SecretGroup group, String repoDir) {
+        return build(group, repoDir,
+                SecretMask.of(group, group.candidates(), List.of(), SecretMask.WithheldLines.NONE, false));
+    }
+
+    /** @param mask what may be shown of the values of the group's scan */
+    SecretEvidence build(SecretGroup group, String repoDir, SecretMask mask) {
         String value = group.secret() == null || group.secret().isEmpty() ? null : group.secret();
         Path root = checkoutRoot(repoDir);
         SecretTokenFormats.Format format = value == null
@@ -119,9 +131,9 @@ public class SecretEvidenceBuilder {
                 : tokenFormats.formatOf(value).orElse(null);
         Path checkout = absolute(repoDir);
         List<Place> places = group.candidates().stream()
-                .map(candidate -> placeOf(candidate, value, root, checkout))
+                .map(candidate -> placeOf(candidate, value, root, checkout, mask))
                 .toList();
-        Head head = value == null || root == null ? Head.empty() : searchHead(root, value, group.candidates());
+        Head head = value == null || root == null ? Head.empty() : searchHead(root, value, group.candidates(), mask);
         boolean inHead = value == null
                 ? !group.candidates().isEmpty() && fileInCheckout(root, relativePath(group.candidates().get(0).file(), root, checkout)) != null
                 : head.inTests() + head.elsewhere() > 0;
@@ -129,14 +141,14 @@ public class SecretEvidenceBuilder {
         return new SecretEvidence(
                 value == null ? 0 : value.length(),
                 value == null ? 0 : entropy(value),
-                value == null ? "other" : shape(value),
+                value == null ? "other" : shape(value, mask),
                 value != null && isPlaceholder(value, format),
                 value != null && tokenFormats.isKnownExample(value),
                 format == null ? null : format.provider(),
                 format == null ? Variant.NONE : format.variant(),
                 pemType(value, group.candidates()),
                 isSshPublicKey(value, group.candidates()),
-                value == null ? null : jwtSummary(value),
+                value == null ? null : jwtSummary(value, mask),
                 places,
                 head.inTests(), head.elsewhere(),
                 List.copyOf(head.hosts()), inHead);
@@ -154,7 +166,7 @@ public class SecretEvidenceBuilder {
                 .sum();
     }
 
-    private String shape(String value) {
+    private String shape(String value, SecretMask mask) {
         if (value.contains("-----BEGIN")) {
             return "pem";
         }
@@ -164,7 +176,7 @@ public class SecretEvidenceBuilder {
         if (HEX.matcher(value).matches() && (value.length() == 32 || value.length() == 40 || value.length() == 64)) {
             return "hex" + value.length();
         }
-        if (jwtSummary(value) != null) {
+        if (jwtSummary(value, mask) != null) {
             return "jwt";
         }
         if (value.length() >= 16 && value.length() % 4 == 0 && BASE64.matcher(value).matches()) {
@@ -250,7 +262,7 @@ public class SecretEvidenceBuilder {
     }
 
     /** The algorithm, the type and the payload's field names; of the values only the issuer and the expiry. */
-    private String jwtSummary(String value) {
+    private String jwtSummary(String value, SecretMask mask) {
         Matcher token = JWT.matcher(value);
         if (!token.matches()) {
             return null;
@@ -263,25 +275,25 @@ public class SecretEvidenceBuilder {
         List<String> fields = new ArrayList<>();
         payload.fieldNames().forEachRemaining(field -> {
             if (fields.size() < MAX_JWT_FIELDS) {
-                fields.add(bounded(field));
+                fields.add(bounded(field, mask));
             }
         });
-        StringBuilder summary = new StringBuilder("alg=").append(bounded(header.path("alg").asText()));
+        StringBuilder summary = new StringBuilder("alg=").append(bounded(header.path("alg").asText(), mask));
         if (header.has("typ")) {
-            summary.append(", typ=").append(bounded(header.path("typ").asText()));
+            summary.append(", typ=").append(bounded(header.path("typ").asText(), mask));
         }
         summary.append(", fields=").append(fields);
         for (String claim : List.of("iss", "exp")) {
             if (payload.path(claim).isValueNode()) {
-                summary.append(", ").append(claim).append('=').append(bounded(payload.path(claim).asText()));
+                summary.append(", ").append(claim).append('=').append(bounded(payload.path(claim).asText(), mask));
             }
         }
         return summary.toString();
     }
 
-    /** Text the repository's author controls, made short and kept on one line. */
-    private static String bounded(String text) {
-        String printable = UNPRINTABLE.matcher(text).replaceAll("");
+    /** Text the repository's author controls, made short and kept on one line. Cutting it could leave a part of a value. */
+    private static String bounded(String text, SecretMask mask) {
+        String printable = mask.redact(UNPRINTABLE.matcher(mask.redact(text)).replaceAll(""));
         return printable.length() <= MAX_JWT_TEXT ? printable : printable.substring(0, MAX_JWT_TEXT);
     }
 
@@ -297,13 +309,13 @@ public class SecretEvidenceBuilder {
 
     // The places the scanner reported
 
-    private Place placeOf(SecretCandidate candidate, String value, Path root, Path checkout) {
+    private Place placeOf(SecretCandidate candidate, String value, Path root, Path checkout, SecretMask mask) {
         String relative = relativePath(candidate.file(), root, checkout);
         return new Place(relative == null ? candidate.file() : relative,
                 candidate.line(), candidate.commit(), candidate.commitDate(),
                 relative == null ? PathClass.CODE : pathClass(relative),
-                relative == null ? null : profile(relative),
-                variableName(candidate.match(), value),
+                relative == null ? null : profile(relative, mask),
+                variableName(candidate.match(), value, mask),
                 isComment(lineOf(candidate, relative, value, root)));
     }
 
@@ -412,7 +424,14 @@ public class SecretEvidenceBuilder {
         return !Collections.disjoint(words, wanted);
     }
 
-    /** The environment the path names: in the file name first, else in a directory. */
+    /** The environment the path names, unless a known value is what stands in its place. */
+    private static String profile(String file, SecretMask mask) {
+        String profile = profile(mask.redact(file));
+        return profile == null || profile.indexOf(MARKER_START) >= 0 || mask.holdsValueIgnoringCase(profile)
+                ? null : profile;
+    }
+
+    /** In the file name first, else in a directory. */
     private static String profile(String file) {
         String[] segments = file.replace('\\', '/').toLowerCase(Locale.ROOT).split("/");
         if (segments.length == 0) {
@@ -433,9 +452,10 @@ public class SecretEvidenceBuilder {
 
     /**
      * The identifier of the assignment nearest to the value. Only the text before the value is read, so the name
-     * cannot carry it; without the value's position in the match there is no name.
+     * cannot carry it, and with the other values masked, as a name could be cut out of one; without the value's
+     * position in the match there is no name.
      */
-    private static String variableName(String match, String value) {
+    private static String variableName(String match, String value, SecretMask mask) {
         if (match == null || value == null || match.indexOf(value) < 0) {
             return null;
         }
@@ -451,7 +471,7 @@ public class SecretEvidenceBuilder {
                 continue;
             }
             String name = null;
-            Matcher assignment = ASSIGNMENT.matcher(lines[i]);
+            Matcher assignment = ASSIGNMENT.matcher(mask.redact(lines[i]));
             while (assignment.find()) {
                 name = assignment.group(1);
             }
@@ -548,7 +568,7 @@ public class SecretEvidenceBuilder {
     }
 
     /** Looks for the value in every text file of the working tree, leaving out Git's own and symbolic links. */
-    private Head searchHead(Path root, String value, List<SecretCandidate> candidates) {
+    private Head searchHead(Path root, String value, List<SecretCandidate> candidates, SecretMask mask) {
         String wanted = normalized(value);
         List<String> hidden = Stream.concat(Stream.of(value), candidates.stream().map(SecretCandidate::match))
                 .filter(text -> text != null && !text.isEmpty())
@@ -568,8 +588,9 @@ public class SecretEvidenceBuilder {
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
                     String content = attributes.isRegularFile() ? textOf(file) : null;
                     if (content != null && content.contains(wanted)) {
-                        files[countsAsTest(pathClass(root.relativize(file).toString())) ? 0 : 1]++;
-                        collectHosts(content, wanted, hidden, hosts);
+                        String relative = root.relativize(file).toString();
+                        files[countsAsTest(pathClass(relative)) ? 0 : 1]++;
+                        collectHosts(content, wanted, hidden, hosts, mask, relative);
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -598,8 +619,12 @@ public class SecretEvidenceBuilder {
         };
     }
 
-    /** Adds the hosts written within a few lines of the value, up to the limit. */
-    private static void collectHosts(String content, String value, List<String> hidden, Set<String> hosts) {
+    /**
+     * Adds the hosts written within a few lines of the value, up to the limit. Each line is masked before a host is
+     * read from it, as hosts are lower-cased.
+     */
+    private static void collectHosts(String content, String value, List<String> hidden, Set<String> hosts,
+                                     SecretMask mask, String file) {
         BitSet window = new BitSet();
         int height = (int) value.chars().filter(c -> c == '\n').count();
         int line = 0;
@@ -618,24 +643,27 @@ public class SecretEvidenceBuilder {
             if (lines[i].length() > MAX_LINE_CHARS) {
                 continue;
             }
-            Matcher mention = HOST_MENTION.matcher(lines[i]);
+            if (hosts.size() >= MAX_HOSTS || !HOST_MENTION.matcher(lines[i]).find()) {
+                continue;
+            }
+            Matcher mention = HOST_MENTION.matcher(mask.redactLines(file, (i + 1) + "| " + lines[i]));
             while (hosts.size() < MAX_HOSTS && mention.find()) {
                 String host = hostOf(mention);
-                if (host != null && hidden.stream().noneMatch(host::contains)) {
+                if (host != null && hidden.stream().noneMatch(host::contains) && !mask.holdsValueIgnoringCase(host)) {
                     hosts.add(host);
                 }
             }
         }
     }
 
-    /** What may stay of the value in the searched text: a one-line URL without its user and password, else nothing. */
+    /** What may stay of the value in the searched text: the scheme and host of a one-line URL, else nothing. */
     private static String withoutCredentials(String value) {
         int scheme = value.indexOf("://");
         if (scheme < 0 || value.indexOf('\n') >= 0) {
             return "*";
         }
-        int at = value.lastIndexOf('@');
-        return at < scheme ? value : value.substring(0, scheme + 3) + value.substring(at + 1);
+        int host = Math.max(value.lastIndexOf('@') + 1, scheme + 3);
+        return value.substring(0, scheme + 3) + URL_PATH.split(value.substring(host), 2)[0];
     }
 
     private static String hostOf(Matcher mention) {

@@ -147,6 +147,11 @@ final class SecretMask {
         return redactor.redact(text);
     }
 
+    /** Whether the text holds a known value in any letter case, for text that was changed before it could be masked. */
+    boolean holdsValueIgnoringCase(String text) {
+        return redactor.holdsValueIgnoringCase(text);
+    }
+
     String redactForStorage(String text) {
         return storageRedactor.redact(text);
     }

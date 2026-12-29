@@ -32,7 +32,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -370,6 +372,89 @@ class SecretFindingVerificationServiceTest {
 
         assertTrue(lastContent(conversations().get(1)).contains("1| B=" + SecretRedactor.OTHER_SECRET));
         assertNoMessageContains(OTHER_VALUE);
+    }
+
+    @Test
+    void anotherValueInAHostIsNotSentInAnyLetterCase() throws IOException {
+        write("app.env", "A=" + VALUE + "\nURL=https://" + OTHER_VALUE + ".example.com\nB=" + OTHER_VALUE
+                + "\nLOWER=https://" + OTHER_VALUE.toLowerCase(Locale.ROOT) + ".example.org\nDB=https://db.example.net\n");
+        script(verdict("REAL_SECRET", 0.9));
+
+        assess(candidate(VALUE, "app.env", 1), candidate(OTHER_VALUE, "app.env", 3));
+
+        String evidence = firstUserMessage().substring(0, firstUserMessage().indexOf("CONTEXT"));
+        assertTrue(evidence.contains("hosts written near it: db.example.net\n"), evidence);
+        assertFalse(evidence.toLowerCase(Locale.ROOT).contains(OTHER_VALUE.toLowerCase(Locale.ROOT)), evidence);
+    }
+
+    @Test
+    void noMessageHoldsAnotherValueTakenForAHost() throws IOException {
+        write("app.env", "A=" + VALUE + "\nURL=https://" + OTHER_VALUE + ".example.com\nB=" + OTHER_VALUE + "\n");
+        script(verdict("REAL_SECRET", 0.9));
+
+        assess(candidate(VALUE, "app.env", 1), candidate(OTHER_VALUE, "app.env", 3));
+
+        assertNoMessageContainsInAnyCase(OTHER_VALUE);
+    }
+
+    @Test
+    void hostOnAWithheldLineIsNotSent() throws IOException {
+        String hidden = "vu8" + "kq2zr";
+        write("app.env", "A=" + VALUE + "\nURL=https://" + hidden + ".example.com\n");
+        script(verdict("UNCERTAIN", 0.5));
+
+        assess(candidate(VALUE, "app.env", 1), candidate(null, "app.env", 2));
+
+        assertNoMessageContainsInAnyCase(hidden);
+    }
+
+    @Test
+    void anotherValueInThePathIsNotSentAsTheEnvironment() throws IOException {
+        for (String file : List.of("application-" + OTHER_VALUE + ".yml", "application-" + VALUE + ".yml")) {
+            clearInvocations(llm);
+            write(file, "a: " + VALUE + "\n");
+            script(verdict("REAL_SECRET", 0.9));
+
+            assess(candidate(VALUE, file, 1), candidate(OTHER_VALUE, "gone.env", 1));
+
+            assertNoMessageContainsInAnyCase(OTHER_VALUE);
+            assertNoMessageContainsInAnyCase(VALUE);
+        }
+    }
+
+    @Test
+    void controlCharacterInAPathDoesNotUncoverAValue() {
+        String other = "Hc3Yw" + "\u0001" + "P6sJd1Gf";
+        script(verdict("REAL_SECRET", 0.9));
+
+        assess(candidate(VALUE, "conf/" + other + ".env", 1), candidate(other, "gone.env", 1));
+
+        assertNoMessageContains("P6sJd1Gf");
+    }
+
+    @Test
+    void variableNameCutOutOfAnotherValueIsNotSent() throws IOException {
+        // A name cannot start with a digit or hold a slash, so the rest of the value would pass for one.
+        String other = "9/" + "Hc3Yw" + "P6sJd1" + "GfT5uE0";
+        String line = other + ":" + VALUE;
+        write("app.env", line + "\n");
+        script(verdict("REAL_SECRET", 0.9));
+
+        assess(candidate(VALUE, line, "app.env", 1, null), candidate(other, "app.env", 1));
+
+        assertNoMessageContains("Hc3Yw" + "P6sJd1");
+    }
+
+    @Test
+    void anotherValueCutShortInATokenIsNotSent() {
+        String claim = "i".repeat(90) + OTHER_VALUE;
+        String token = base64Url("{\"alg\":\"HS256\"}") + "." + base64Url("{\"iss\":\"" + claim + "\"}") + ".sig";
+        script(verdict("REAL_SECRET", 0.9));
+
+        assess(candidate(token, "gone.env", 1), candidate(OTHER_VALUE, "gone.env", 2));
+
+        assertTrue(firstUserMessage().contains("alg=HS256"));
+        assertNoMessageContains("Hc3Yw");
     }
 
     @Test
@@ -851,6 +936,16 @@ class SecretFindingVerificationServiceTest {
     private void assertNoMessageContains(String text) {
         conversations().stream().flatMap(List::stream).forEach(message ->
                 assertFalse(content(message).contains(text), () -> "sent to the model: " + content(message)));
+    }
+
+    private void assertNoMessageContainsInAnyCase(String text) {
+        conversations().stream().flatMap(List::stream).forEach(message ->
+                assertFalse(content(message).toLowerCase(Locale.ROOT).contains(text.toLowerCase(Locale.ROOT)),
+                        () -> "sent to the model: " + content(message)));
+    }
+
+    private static String base64Url(String text) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 
     private static String verdict(String classification, Object confidence, String... evidence) {
