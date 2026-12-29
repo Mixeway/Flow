@@ -12,6 +12,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -55,6 +56,33 @@ class SecretContextReader {
         return window == null
                 ? header + " — " + UNAVAILABLE
                 : header + " (" + origin + ")\n" + window;
+    }
+
+    /**
+     * The texts of the given lines, unmasked: from the commit when it is a valid one, otherwise from the working tree.
+     * Lines that cannot be read are left out.
+     */
+    List<String> linesAt(String repoDir, String file, String commit, Collection<Integer> numbers) {
+        Path root = realPath(repoDir);
+        Path relative = relativePath(file);
+        if (root == null || relative == null) {
+            return List.of();
+        }
+        String content;
+        if (isCommit(commit)) {
+            content = committedText(root, relative, commit);
+        } else {
+            Path inCheckout = fileInCheckout(root, relative);
+            content = inCheckout == null ? null : textOf(inCheckout);
+        }
+        if (content == null) {
+            return List.of();
+        }
+        String[] lines = content.split("\n", -1);
+        return numbers.stream()
+                .filter(number -> number >= 1 && number <= lines.length)
+                .map(number -> lines[number - 1])
+                .toList();
     }
 
     // The window
@@ -168,8 +196,12 @@ class SecretContextReader {
 
     // The commit
 
+    private static boolean isCommit(String commit) {
+        return commit != null && COMMIT.matcher(commit).matches();
+    }
+
     private static String committedText(Path root, Path relative, String commit) {
-        if (commit == null || !COMMIT.matcher(commit).matches()) {
+        if (!isCommit(commit)) {
             return null;
         }
         String object = commit + ":" + relative.toString().replace('\\', '/');

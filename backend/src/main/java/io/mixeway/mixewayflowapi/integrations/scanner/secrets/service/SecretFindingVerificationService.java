@@ -47,6 +47,8 @@ public class SecretFindingVerificationService {
     static final int TOOL_BUDGET = 3;
     static final int CONTEXT_RADIUS = 15;
     static final int CONTEXT_PLACES = 5;
+    /** Shorter lines are too common in ordinary text to be hidden wherever they appear. */
+    private static final int MIN_HIDDEN_LINE_LENGTH = 8;
 
     private static final Set<PathClass> PRODUCTION_PATHS = EnumSet.of(PathClass.CI, PathClass.CONFIG, PathClass.CODE);
     /** Classes that lower nothing, so no second opinion is needed. */
@@ -60,8 +62,8 @@ public class SecretFindingVerificationService {
     private final SecretContextReader contextReader;
 
     /** What the groups of one scan share; stopped tells that the batch is over and nothing more may be saved. */
-    private record Scan(List<SecretCandidate> candidates, SecretMask.WithheldLines withheld, boolean rawValues,
-                        String repoDir, String repoName, CodeRepoBranch branch, BooleanSupplier stopped) {}
+    private record Scan(List<SecretCandidate> candidates, List<String> hiddenLines,
+                        SecretMask.WithheldLines withheld, boolean rawValues, String repoDir, String repoName, CodeRepoBranch branch, BooleanSupplier stopped) {}
 
     /** A finished conversation: the verdict and every message that led to it, the system message first. */
     private record Conversation(Verdict verdict, List<Map<String, Object>> messages) {}
@@ -82,7 +84,7 @@ public class SecretFindingVerificationService {
         ExecutorService pool = Executors.newFixedThreadPool(
                 Math.max(1, Math.min(groups.size(), llmApiClient.scanConcurrency(Finding.Source.SECRETS))));
         try {
-            Scan scan = new Scan(candidates, SecretMask.WithheldLines.of(candidates, repoDir),
+            Scan scan = new Scan(candidates, hiddenLines(candidates, repoDir), SecretMask.WithheldLines.of(candidates, repoDir),
                     llmApiClient.sendsRawSecretValues(), repoDir, codeRepo.getName(), branch, pool::isShutdown);
             List<Callable<Void>> tasks = new ArrayList<>();
             for (SecretGroup group : groups) {
@@ -108,9 +110,30 @@ public class SecretFindingVerificationService {
         }
     }
 
+    /** One version of a file in which the scanner reported lines. */
+    private record FileVersion(String file, String commit) {}
+
+    /**
+     * The lines of the candidates that have neither a value nor a matched text. Their numbers hold for the reported
+     * commit only, so the text is what finds such a line where it has moved to.
+     */
+    private List<String> hiddenLines(List<SecretCandidate> candidates, String repoDir) {
+        Map<FileVersion, Set<Integer>> reported = candidates.stream()
+                .filter(candidate -> SecretMask.knownText(candidate) == null)
+                .collect(Collectors.groupingBy(candidate -> new FileVersion(candidate.file(), candidate.commit()),
+                        Collectors.mapping(SecretCandidate::line, Collectors.toSet())));
+        return reported.entrySet().stream()
+                .flatMap(entry -> contextReader.linesAt(repoDir, entry.getKey().file(), entry.getKey().commit(),
+                        entry.getValue()).stream())
+                .map(String::trim)
+                .filter(line -> line.length() >= MIN_HIDDEN_LINE_LENGTH)
+                .distinct()
+                .toList();
+    }
+
     private void assessAndSave(SecretGroup group, int number, Scan scan) {
         try {
-            SecretMask mask = SecretMask.of(group, scan.candidates(), scan.withheld(), scan.rawValues());
+            SecretMask mask = SecretMask.of(group, scan.candidates(), scan.hiddenLines(), scan.withheld(), scan.rawValues());
             SecretEvidence evidence = evidenceBuilder.build(group, scan.repoDir());
             Optional<SecretAssessment> assessment = SecretTriagePolicy.decideWithoutLlm(evidence)
                     .or(() -> askTheModel(group, number, evidence, mask, scan));

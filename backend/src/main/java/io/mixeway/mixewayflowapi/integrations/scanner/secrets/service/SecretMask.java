@@ -15,6 +15,7 @@ import java.util.TreeSet;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * What one group's conversation may show of the scan. Known values are masked by the {@link SecretRedactor}; the line
@@ -89,11 +90,14 @@ final class SecretMask {
         this.withheld = withheld;
     }
 
-    /** The mask of a group, which hides the values of all candidates of the scan. */
-    static SecretMask of(SecretGroup group, List<SecretCandidate> scan, WithheldLines withheld, boolean sendRawValue) {
+    /**
+     * The mask of a group, which hides the values of all candidates of the scan and the hidden texts. Those are never
+     * the group's own value, so that they cannot be revealed in a search pattern.
+     */
+    static SecretMask of(SecretGroup group, List<SecretCandidate> scan, List<String> hiddenTexts,
+                         WithheldLines withheld, boolean sendRawValue) {
         String own = knownText(group.candidates().get(0));
-        List<String> others = scan.stream()
-                .map(SecretMask::knownText)
+        List<String> others = Stream.concat(scan.stream().map(SecretMask::knownText), hiddenTexts.stream())
                 .filter(Objects::nonNull)
                 .filter(text -> !text.equals(own))
                 .distinct()
@@ -105,7 +109,7 @@ final class SecretMask {
     }
 
     /** The value, or the matched text that stands in for a value the scanner did not give. */
-    private static String knownText(SecretCandidate candidate) {
+    static String knownText(SecretCandidate candidate) {
         if (hasText(candidate.secret())) {
             return candidate.secret();
         }

@@ -418,6 +418,45 @@ class SecretFindingVerificationServiceTest {
     }
 
     @Test
+    void movedLineOfACandidateWithoutAValueIsStillHidden() throws Exception {
+        String hidden = "webhook_token = " + "Vu8" + "Kq2Zr";
+        String commit = commitWithALineThatThenMoves(hidden);
+        script(readFile("app.env", 1, 10), search("webhook_token"), verdict("UNCERTAIN", 0.5));
+
+        assess(candidate(null, null, "app.env", 2, commit));
+
+        assertNoMessageContains(hidden);
+        assertNoMessageContains("Vu8" + "Kq2Zr");
+        assertTrue(lastContent(conversations().get(1)).contains("6| TAIL=1"));
+        assertTrue(lastContent(conversations().get(2)).contains("app.env:5: "));
+    }
+
+    @Test
+    void savedReasoningNeverContainsAHiddenLine() throws Exception {
+        when(llm.sendsRawSecretValues()).thenReturn(true);
+        String hidden = "webhook_token = " + "Vu8" + "Kq2Zr";
+        String commit = commitWithALineThatThenMoves(hidden);
+        script(json(Map.of("action", "final", "classification", "REAL_SECRET", "confidence", 0.9,
+                "reasoning", "The line " + hidden + " is live.", "recommendation", "Remove " + hidden + ".")));
+
+        assess(candidate(null, null, "app.env", 2, commit));
+
+        assertFalse(saved().reasoning().contains(hidden));
+        assertFalse(saved().recommendation().contains(hidden));
+    }
+
+    @Test
+    void shortLineOfACandidateWithoutAValueIsOnlyWithheldByNumber() throws IOException {
+        write("app.env", "first\npin=123\nthird\npin=123\n");
+        script(readFile("app.env", 1, 10), verdict("UNCERTAIN", 0.5));
+
+        assess(candidate(null, "app.env", 2));
+
+        assertTrue(lastContent(conversations().get(1)).contains(
+                "1| first\n2| " + SecretMask.WITHHELD + "\n3| third\n4| pin=123"));
+    }
+
+    @Test
     void withheldLineNextToAPemHeaderLeavesNeitherItsTextNorTheKey() throws IOException {
         String keyLine = "MIIEow" + "IBAAKCAQEA7bq2";
         String begin = "-----BEGIN RSA PRIVATE" + " KEY-----";
@@ -757,6 +796,19 @@ class SecretFindingVerificationServiceTest {
     private String around(String file, String commit) {
         return contextReader.around(repo.toString(), place(file, 1, commit), false, 15,
                 new SecretRedactor(VALUE, List.of(), false));
+    }
+
+    /** The line is the second one in the returned commit and the fifth one in the checkout. */
+    private String commitWithALineThatThenMoves(String line) throws Exception {
+        git("init", "-q");
+        write("app.env", "HEAD=1\n  " + line + "\nTAIL=1\n");
+        git("add", "app.env");
+        git("commit", "-q", "-m", "add");
+        String commit = git("rev-parse", "HEAD").strip();
+        write("app.env", "HEAD=1\nONE=1\nTWO=2\nTHREE=3\n  " + line + "\nTAIL=1\n");
+        git("add", "app.env");
+        git("commit", "-q", "-m", "insert");
+        return commit;
     }
 
     private static SecretEvidence.Place place(String file, int line, String commit) {
