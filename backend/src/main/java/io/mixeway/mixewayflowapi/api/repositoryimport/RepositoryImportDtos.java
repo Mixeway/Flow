@@ -19,15 +19,15 @@ public final class RepositoryImportDtos {
     }
 
     public enum DiscoverStatus {
-        /** The token works and the repositories it can read are listed. */
+        /** The token works: the repositories it lists follow, and with them the pasted one when the token reads it. */
         OK,
         /** The URL does not tell which provider it is; ask for it. */
         PROVIDER_UNKNOWN,
         /** The provider rejected the token. */
         TOKEN_REJECTED,
-        /** The token works, but the pasted repository is not among the ones it can read. */
+        /** The token works, but the provider, asked for the pasted repository, does not let the token read it. */
         REPOSITORY_NOT_FOUND,
-        /** The provider did not answer, or answered with something other than a repository list. */
+        /** The provider did not answer, or answered with something other than repositories. */
         UNREACHABLE,
         /** The URL is not an http(s) URL. */
         INVALID_URL
@@ -39,7 +39,8 @@ public final class RepositoryImportDtos {
 
     /**
      * @param instanceUrl   where the provider lives, to be sent back with the import
-     * @param pasted        the remote id of the repository the URL pointed at, if it pointed at one
+     * @param pasted        the remote id of the repository the URL pointed at, if it pointed at one; that repository
+     *                      is among {@code repositories} also when the provider's list leaves it out
      * @param truncated     the provider has more repositories than are listed
      */
     public record DiscoverResponse(DiscoverStatus status, CodeRepo.RepoType provider, String instanceUrl, Long pasted,

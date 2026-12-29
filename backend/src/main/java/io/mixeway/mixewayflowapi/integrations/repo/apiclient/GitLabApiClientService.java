@@ -17,6 +17,8 @@ import reactor.core.publisher.Mono;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -244,6 +246,24 @@ public class GitLabApiClientService {
         return webClient.get()
                 .uri(apiUrl)
                 .header("PRIVATE-TOKEN",  accessToken)
+                .retrieve()
+                .onStatus(status -> !status.is2xxSuccessful(),
+                        response -> RepoApiErrorHandler.failedToFetch("GitLab", "project info", apiUrl, response))
+                .bodyToMono(ImportCodeRepoResponseDto.class);
+    }
+
+    /**
+     * One project by its path with namespace (group/subgroup/project), for when its id is not known yet.
+     * GitLab takes the path in place of the id, with its slashes encoded.
+     */
+    public Mono<ImportCodeRepoResponseDto> getProjectInfoByPath(String pathWithNamespace, String repoUrl, String accessToken) {
+        String apiUrl = String.format("%s/api/v4/projects/%s", trimTrailingSlash(repoUrl),
+                URLEncoder.encode(pathWithNamespace, StandardCharsets.UTF_8).replace("+", "%20"));
+
+        // The path is already encoded; passed as a template it would be encoded again.
+        return webClient.get()
+                .uri(URI.create(apiUrl))
+                .header("PRIVATE-TOKEN", accessToken)
                 .retrieve()
                 .onStatus(status -> !status.is2xxSuccessful(),
                         response -> RepoApiErrorHandler.failedToFetch("GitLab", "project info", apiUrl, response))
