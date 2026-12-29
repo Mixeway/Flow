@@ -13,3 +13,9 @@
 frontend/dist/
 
 workspace/
+
+# Design documents, plans and other generated documents; kept locally only.
+docs/
+
+# Working files of the superpowers plugin.
+.superpowers/
