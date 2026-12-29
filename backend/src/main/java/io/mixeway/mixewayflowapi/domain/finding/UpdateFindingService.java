@@ -87,8 +87,19 @@ public class UpdateFindingService {
         }
     }
 
+    /** Lifts a suppression that ran out; the AI may act on the finding again. */
     public void reactivate(Finding finding) {
+        reactivate(finding, false);
+    }
+
+    /** When a person lifts a suppression the AI made, the AI stops acting on the finding. */
+    private void reactivate(Finding finding, boolean byUser) {
+        // Read before the status changes: leaving SUPRESSED clears the marker.
+        boolean overridesAi = byUser && finding.isSuppressedByAi();
         finding.updateStatus(Finding.Status.EXISTING, null);
+        if (overridesAi) {
+            finding.overrideAi();
+        }
         findingRepository.save(finding);
         announceReview(finding);
         log.info("[UpdateFinding] Re-activated finding status {} in {} reason", finding.getVulnerability().getName(), finding.getCodeRepo().getRepourl());
@@ -96,13 +107,13 @@ public class UpdateFindingService {
     }
 
     /**
-     * Re-activates the finding together with the same vulnerability at the same location on the other
+     * A person re-activates the finding together with the same vulnerability at the same location on the other
      * branches of the repository. A suppression applies to the whole repository, so one left behind on
      * another branch would be inherited again by the next scan.
      */
     @Transactional
     public void reactivateAcrossBranches(Finding finding) {
-        reactivate(finding);
+        reactivate(finding, true);
         if (finding.getCodeRepo() == null || finding.getVulnerability() == null) {
             return;
         }
@@ -110,9 +121,7 @@ public class UpdateFindingService {
         for (Finding sibling : findingRepository.findAllByCodeRepoAndVulnerabilityAndLocation(
                 finding.getCodeRepo(), finding.getVulnerability(), finding.getLocation())) {
             if (sibling.getId() != finding.getId() && sibling.getStatus() == Finding.Status.SUPRESSED) {
-                sibling.updateStatus(Finding.Status.EXISTING, null);
-                findingRepository.save(sibling);
-                announceReview(sibling);
+                reactivate(sibling, true);
                 reactivated++;
             }
         }

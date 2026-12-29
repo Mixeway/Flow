@@ -220,13 +220,35 @@ public class CreateFindingService {
         LocalDate today = LocalDate.now();
         for (SuppressedFindingProjection suppressed : findingRepository.findSuppressedInRepo(codeRepo)) {
             if (isInForce(suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(), today)) {
-                suppressions.byLocation().putIfAbsent(suppressed.getVulnerabilityId() + "|" + suppressed.getLocation(), suppressed);
+                suppressions.byLocation().merge(suppressed.getVulnerabilityId() + "|" + suppressed.getLocation(), suppressed,
+                        CreateFindingService::preferPersons);
                 if (suppressed.getFingerprint() != null) {
-                    suppressions.byFingerprint().putIfAbsent(suppressed.getVulnerabilityId() + "|" + suppressed.getFingerprint(), suppressed);
+                    suppressions.byFingerprint().merge(suppressed.getVulnerabilityId() + "|" + suppressed.getFingerprint(), suppressed,
+                            CreateFindingService::preferPersons);
                 }
             }
         }
         return suppressions;
+    }
+
+    /** A person's decision outweighs the AI's, which a finding whose AI verdict was overridden would not take over. */
+    private static SuppressedFindingProjection preferPersons(SuppressedFindingProjection kept, SuppressedFindingProjection other) {
+        return Boolean.TRUE.equals(kept.getSuppressedByAi()) && !Boolean.TRUE.equals(other.getSuppressedByAi()) ? other : kept;
+    }
+
+    /**
+     * Takes over a suppression in force elsewhere, along with who made it. The AI's suppression is not
+     * passed on to a finding a person re-activated against the AI's verdict.
+     *
+     * @return true when the finding took the suppression over
+     */
+    private static boolean inheritUnlessOverridden(Finding finding, Finding.SuppressedReason reason,
+                                                   LocalDate until, boolean madeByAi) {
+        if (madeByAi && finding.isAiOverriddenByUser()) {
+            return false;
+        }
+        finding.inheritSuppression(reason, until, madeByAi);
+        return true;
     }
 
     private boolean inheritSuppressionAtSameLocation(Finding finding, RepoSuppressions repoSuppressions) {
@@ -238,8 +260,8 @@ public class CreateFindingService {
         if (suppressed == null) {
             return false;
         }
-        finding.updateStatus(Finding.Status.SUPRESSED, suppressed.getSuppressedReason(), suppressed.getSuppressedUntil());
-        return true;
+        return inheritUnlessOverridden(finding, suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(),
+                Boolean.TRUE.equals(suppressed.getSuppressedByAi()));
     }
 
     /**
@@ -256,8 +278,8 @@ public class CreateFindingService {
         }
         SuppressedFindingProjection sameFingerprint = repoSuppressions.byFingerprint().get(identity);
         if (sameFingerprint != null) {
-            finding.updateStatus(Finding.Status.SUPRESSED, sameFingerprint.getSuppressedReason(), sameFingerprint.getSuppressedUntil());
-            return true;
+            return inheritUnlessOverridden(finding, sameFingerprint.getSuppressedReason(), sameFingerprint.getSuppressedUntil(),
+                    Boolean.TRUE.equals(sameFingerprint.getSuppressedByAi()));
         }
         if (!FindingFingerprint.LINE_BASED_SOURCES.contains(finding.getSource())) {
             return false;
@@ -268,8 +290,9 @@ public class CreateFindingService {
         for (Finding suppressed : findingRepository.findSuppressedWithSameExplanation(
                 codeRepo, finding.getVulnerability(), finding.getSource(), finding.getExplanation())) {
             if (file != null && file.equals(FindingFingerprint.fileOf(suppressed.getLocation()))
-                    && isInForce(suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(), today)) {
-                finding.updateStatus(Finding.Status.SUPRESSED, suppressed.getSuppressedReason(), suppressed.getSuppressedUntil());
+                    && isInForce(suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(), today)
+                    && inheritUnlessOverridden(finding, suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(),
+                            suppressed.isSuppressedByAi())) {
                 return true;
             }
         }
@@ -324,56 +347,51 @@ public class CreateFindingService {
     }
 
     /**
-     * A false-positive AI verdict suppresses the finding immediately and records who decided it.
-     * An existing suppression with a different reason is left unchanged.
+     * A false-positive AI verdict suppresses the finding immediately and marks the suppression as the AI's.
+     * A finding already suppressed stays with whoever suppressed it, and a finding a person re-activated
+     * against the AI is left alone.
      */
     private void applyAiFalsePositive(Finding finding) {
+        if (finding.isAiOverriddenByUser()) {
+            return;
+        }
         if (finding.getAiVerificationGrade() != Finding.AiVerificationGrade.FALSE_POSITIVE) {
             // A re-assessment may have changed a previous FALSE_POSITIVE to TRUE_POSITIVE/UNCERTAIN.
             // Undo the suppression this component set earlier, but never a human decision.
             reverseAiFalsePositiveIfNeeded(finding);
             return;
         }
-        if (finding.getStatus() == Finding.Status.REMOVED) {
+        if (finding.getStatus() == Finding.Status.REMOVED || finding.getStatus() == Finding.Status.SUPRESSED) {
             return;
         }
-        if (finding.getStatus() != Finding.Status.SUPRESSED) {
-            finding.suppress(Finding.SuppressedReason.FALSE_POSITIVE.name());
-            jiraTicketLifecycleService.onFindingSuppressed(finding);
-        } else if (finding.getSuppressedReason() != Finding.SuppressedReason.FALSE_POSITIVE) {
-            return;
-        }
-        boolean alreadyCommented = finding.getComments().stream()
-                .anyMatch(comment -> AI_FALSE_POSITIVE_COMMENT.equals(comment.getMessage()));
-        if (!alreadyCommented) {
-            finding.addComment(new Comment(AI_FALSE_POSITIVE_COMMENT, finding));
-        }
+        finding.suppressByAi();
+        jiraTicketLifecycleService.onFindingSuppressed(finding);
+        addCommentOnce(finding, AI_FALSE_POSITIVE_COMMENT);
     }
 
     /**
-     * Reopens a finding that THIS component previously auto-suppressed as a false positive, once the
-     * AI verdict is no longer FALSE_POSITIVE. Only an AI-set FALSE_POSITIVE suppression is reversed:
-     * a suppression with any other reason (ACCEPTED / WONT_FIX) or a FALSE_POSITIVE suppression that
-     * was decided by a human (no AI suppression comment) is left untouched. The AI suppression marker
-     * comment is the only available signal that the suppression was machine-made.
+     * Reopens a finding the AI suppressed, once its own assessment says TRUE_POSITIVE or UNCERTAIN. A
+     * suppression made by a person carries no marker and is left untouched. A finding that was never
+     * assessed (NOT_VERIFIED) is left alone too: every scan passes through here, and a row that inherited
+     * an AI suppression from another branch has the marker but no assessment of its own.
      */
     private void reverseAiFalsePositiveIfNeeded(Finding finding) {
-        if (finding.getStatus() != Finding.Status.SUPRESSED) {
+        if (!finding.isSuppressedByAi()) {
             return;
         }
-        if (finding.getSuppressedReason() != Finding.SuppressedReason.FALSE_POSITIVE) {
-            return;
-        }
-        boolean aiSuppressed = finding.getComments().stream()
-                .anyMatch(comment -> AI_FALSE_POSITIVE_COMMENT.equals(comment.getMessage()));
-        if (!aiSuppressed) {
+        Finding.AiVerificationGrade grade = finding.getAiVerificationGrade();
+        if (grade != Finding.AiVerificationGrade.TRUE_POSITIVE && grade != Finding.AiVerificationGrade.UNCERTAIN) {
             return;
         }
         finding.updateStatus(Finding.Status.EXISTING, null);
-        boolean alreadyNoted = finding.getComments().stream()
-                .anyMatch(comment -> AI_REOPENED_COMMENT.equals(comment.getMessage()));
-        if (!alreadyNoted) {
-            finding.addComment(new Comment(AI_REOPENED_COMMENT, finding));
+        addCommentOnce(finding, AI_REOPENED_COMMENT);
+    }
+
+    private void addCommentOnce(Finding finding, String message) {
+        boolean alreadyThere = finding.getComments().stream()
+                .anyMatch(comment -> message.equals(comment.getMessage()));
+        if (!alreadyThere) {
+            finding.addComment(new Comment(message, finding));
         }
     }
 

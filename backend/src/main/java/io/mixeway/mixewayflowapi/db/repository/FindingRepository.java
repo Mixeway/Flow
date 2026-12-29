@@ -285,7 +285,8 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
        set f.status = io.mixeway.mixewayflowapi.db.entity.Finding.Status.SUPRESSED,
            f.suppressedReason = :reason,
            f.suppressedUntil = :suppressedUntil,
-           f.suppressedAt = CURRENT_TIMESTAMP
+           f.suppressedAt = CURRENT_TIMESTAMP,
+           f.suppressedByAi = false
      where f.codeRepo.id = :repoId
        and f.vulnerability.id = :vulnId
        and f.location = :location
