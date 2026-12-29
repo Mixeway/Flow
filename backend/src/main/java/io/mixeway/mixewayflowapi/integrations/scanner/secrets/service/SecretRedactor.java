@@ -28,11 +28,23 @@ public final class SecretRedactor {
     private static final Pattern PEM_HEADER = Pattern.compile("-----(BEGIN|END) [A-Z0-9 ]{1,64}-----");
     /** A line break, either real or written out as the two characters of an escape in a one-line string. */
     private static final Pattern LINE_BREAK = Pattern.compile("\\n|\\\\[nr]");
-    /** Indentation and the line number of a file excerpt ({@code 12| }, {@code 12: }) or search result. */
+    /**
+     * Indentation and the line number of a file excerpt ({@code 12| }, {@code 12: }) or the
+     * {@code path:12: } of a search result, whose path may contain spaces.
+     */
     private static final Pattern LINE_PREFIX =
-            Pattern.compile("[ \\t]*(?:(?:[^\\s:]{1,200}:)?\\d{1,9}[:|][ \\t]?)?");
-    private static final Pattern KEY_MATERIAL = Pattern.compile("[A-Za-z0-9+/=]++");
+            Pattern.compile("[ \\t]*(?:\\d{1,9}[:|][ \\t]?|[^:\\n]{1,200}:\\d{1,9}: )?");
+    /** What starts a commented-out line. {@code //} counts only when set apart, as base64 may begin with it. */
+    private static final Pattern COMMENT_MARKER = Pattern.compile("#|/\\*|\\*|<!--|--|;|%|>|//(?![^\\s\"'`])");
+    /** Base64, possibly in several pieces: a key written on one line may use spaces for its line breaks. */
+    private static final Pattern KEY_MATERIAL = Pattern.compile("[A-Za-z0-9+/=][A-Za-z0-9+/= \\t]*+");
+    private static final Pattern ARMOR_HEADER = Pattern.compile("[A-Za-z0-9-]{1,64}:(?:[ \\t].*)?");
+    /** Appended by the code search tools to a line they clip. */
     private static final String TRUNCATION_MARK = "…(truncated)";
+    /** Shorter beginnings of a value before the truncation mark are too common in ordinary text. */
+    private static final int MIN_CLIPPED_LENGTH = 4;
+    /** Well above the length the code search tools clip a line to. */
+    private static final int MAX_CLIPPED_LENGTH = 1024;
 
     private final String secret;
     /** Longest first, so that no value hides the rest of a longer one; the group's value wins a tie. */
@@ -58,6 +70,7 @@ public final class SecretRedactor {
         Mask mask = new Mask(text.length());
         BitSet frame = maskPemBlocks(text, mask);
         maskValues(text, mask, frame);
+        maskClippedValues(text, mask, frame);
         return mask.apply(text);
     }
 
@@ -74,10 +87,10 @@ public final class SecretRedactor {
         if (isBlank(text)) {
             return;
         }
-        boolean multiLine = text.indexOf('\n') >= 0;
+        boolean multiLine = LINE_BREAK.matcher(text).find();
         values.add(new Value(text, marker, multiLine && PEM_HEADER.matcher(text).find()));
         if (multiLine) {
-            text.lines()
+            LINE_BREAK.splitAsStream(text)
                     .map(String::trim)
                     .filter(line -> line.length() >= MIN_LINE_VALUE_LENGTH && !PEM_HEADER.matcher(line).matches())
                     .forEach(line -> values.add(new Value(line, marker, false)));
@@ -153,25 +166,27 @@ public final class SecretRedactor {
         int runStart = to;
         int runEnd = from;
         String firstKeyLine = null;
-        for (int i = 0; i < segments.size(); i++) {
-            Segment segment = segments.get(i);
+        for (Segment segment : segments) {
             String content = segment.content();
-            boolean keyMaterial = KEY_MATERIAL.matcher(content).matches();
-            boolean keyHeader = content.startsWith("Proc-Type:") || content.startsWith("DEK-Info:");
-            // Empty content also stands for a piece with only string punctuation, as between concatenated lines.
-            if (!keyMaterial && !keyHeader && !content.isEmpty()) {
-                break;
+            if (content.isEmpty()) {
+                // A blank line, or only punctuation, as between concatenated strings.
+                continue;
             }
-            if (!content.isEmpty()) {
+            if (KEY_MATERIAL.matcher(content).matches()) {
                 runStart = Math.min(runStart, segment.start());
                 runEnd = Math.max(runEnd, segment.end());
-            }
-            if (keyMaterial && (firstKeyLine == null || !forward)) {
-                firstKeyLine = content;
+                if (firstKeyLine == null || !forward) {
+                    firstKeyLine = content;
+                }
+            } else if (!forward || firstKeyLine != null || !ARMOR_HEADER.matcher(content).matches()) {
+                // Armor headers stand only between a BEGIN header and the body.
+                break;
             }
         }
         if (firstKeyLine != null) {
-            mask.add(runStart, runEnd, markerFor(text.substring(runStart, runEnd), firstKeyLine));
+            // A key on one line is recognised by its first piece: its value may have real line breaks.
+            String firstPiece = firstKeyLine.split("[ \\t]", 2)[0];
+            mask.add(runStart, runEnd, markerFor(text.substring(runStart, runEnd), firstPiece));
         }
     }
 
@@ -201,24 +216,41 @@ public final class SecretRedactor {
         if (text.substring(start, end).endsWith(TRUNCATION_MARK)) {
             end = trimEnd(text, start, end - TRUNCATION_MARK.length());
         }
-        while (start < end && isLeadingPunctuation(text, start, end)) {
-            start++;
-        }
+        start = skipLeading(text, start, end);
         return new Segment(start, end, text.substring(start, end));
     }
 
-    /** A quote, or the plus sign and spaces that start a continued string concatenation. */
+    /** Skips comment markers, quotes and concatenation punctuation at the start of a line. */
+    private static int skipLeading(String text, int start, int end) {
+        Matcher comment = COMMENT_MARKER.matcher(text).region(start, end);
+        int at = start;
+        while (at < end) {
+            if (comment.region(at, end).lookingAt()) {
+                at = comment.end();
+            } else if (isLeadingPunctuation(text, at, end)) {
+                at++;
+            } else {
+                break;
+            }
+        }
+        return at;
+    }
+
+    /** A quote or comma, or the plus sign and spaces that start a continued string concatenation. */
     private static boolean isLeadingPunctuation(String text, int at, int end) {
         char first = text.charAt(at);
         boolean concatenation = first == '+' && at + 1 < end && " \"'".indexOf(text.charAt(at + 1)) >= 0;
-        return concatenation || first == '"' || first == '\'' || Character.isWhitespace(first);
+        return concatenation || "\"'`,".indexOf(first) >= 0 || Character.isWhitespace(first);
     }
 
     private static int trimEnd(String text, int start, int end) {
         while (end > start) {
             char last = text.charAt(end - 1);
-            boolean concatenation = last == '+' && end - 1 > start && " \"'".indexOf(text.charAt(end - 2)) >= 0;
-            if (!concatenation && !Character.isWhitespace(last) && "\"'`,;\\".indexOf(last) < 0) {
+            char before = end - 1 > start ? text.charAt(end - 2) : 0;
+            boolean concatenation = last == '+' && " \"'".indexOf(before) >= 0;
+            // Only after a string: a semicolon ending a statement keeps a line of code from looking like a key.
+            boolean terminator = last == ';' && "\"'`".indexOf(before) >= 0;
+            if (!concatenation && !terminator && !Character.isWhitespace(last) && "\"'`,\\".indexOf(last) < 0) {
                 break;
             }
             end--;
@@ -240,6 +272,37 @@ public final class SecretRedactor {
                 mask.claim(claim, at, claimedTo, kept);
             }
         }
+    }
+
+    /** A clipped line may end in the middle of a value, which then matches only by its beginning. */
+    private void maskClippedValues(String text, Mask mask, BitSet frame) {
+        for (int mark = text.indexOf(TRUNCATION_MARK); mark >= 0; mark = text.indexOf(TRUNCATION_MARK, mark + 1)) {
+            int end = mark > 0 && text.charAt(mark - 1) == ' ' ? mark - 1 : mark;
+            Value clipped = null;
+            int length = 0;
+            for (Value value : values) {
+                int found = clippedLength(text, end, value.text());
+                if (found > length || (found > 0 && found == length && SECRET.equals(value.marker()))) {
+                    clipped = value;
+                    length = found;
+                }
+            }
+            if (clipped != null) {
+                BitSet kept = clipped.pemBlock() ? frame : new BitSet();
+                mask.claim(mask.newClaim(clipped.marker()), end - length, end, kept);
+            }
+        }
+    }
+
+    /** The length of the longest text ending at {@code end} that the value starts with, or 0. */
+    private static int clippedLength(String text, int end, String value) {
+        int longest = Math.min(Math.min(value.length(), MAX_CLIPPED_LENGTH), end);
+        for (int length = longest; length >= MIN_CLIPPED_LENGTH; length--) {
+            if (text.regionMatches(end - length, value, 0, length)) {
+                return length;
+            }
+        }
+        return 0;
     }
 
     private static boolean isBlank(String value) {

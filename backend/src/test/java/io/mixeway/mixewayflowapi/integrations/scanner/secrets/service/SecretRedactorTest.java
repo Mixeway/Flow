@@ -16,6 +16,12 @@ class SecretRedactorTest {
     private static final String BODY_1 = "MIIEowIBAAKC" + "AQEA";
     private static final String BODY_2 = "q7Lp2vX9" + "sT4kWm1Z";
 
+    private static final String PGP_HEADER = "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----";
+    private static final String PGP_FOOTER = "-----END PGP " + "PRIVATE KEY BLOCK-----";
+    private static final String LONG_1 = BODY_1 + BODY_2 + "Hd83kQpL".repeat(5);
+    private static final String LONG_2 = BODY_2 + BODY_1 + "n5Tb2WcY".repeat(5);
+    private static final String CLIPPED = " …(truncated)";
+
     @Test
     void pemBlockIsMaskedInNumberedFileOutput() {
         String text = "  10: " + HEADER + "\n  11: " + BODY_1 + "\n  12: " + BODY_2 + "\n  13: " + FOOTER + "\n";
@@ -186,6 +192,108 @@ class SecretRedactorTest {
         String out = new SecretRedactor(key, List.of(), false).redact(text);
 
         assertEquals("  20: int a = 1;\n  21: " + SecretRedactor.SECRET + "\n  22: int b = 2;\n", out);
+    }
+
+    @Test
+    void valueCutByLineClippingIsMasked() {
+        String value = "Zx9Qk7Lp2mNv4RtY".repeat(50);
+        String visible = value.substring(0, 60);
+        SecretRedactor redactor = new SecretRedactor(value, List.of(), false);
+
+        for (String prefix : List.of("3| key=", "src/app.json:3: key=")) {
+            String out = redactor.redact(prefix + visible + CLIPPED + "\n");
+
+            assertEquals(prefix + SecretRedactor.SECRET + CLIPPED + "\n", out);
+        }
+    }
+
+    @Test
+    void partOfAKeyLineCutByClippingIsMasked() {
+        String key = String.join("\n", HEADER, LONG_1, LONG_2, FOOTER);
+        String text = "3| \"" + HEADER + "\\n" + LONG_1 + "\\n" + LONG_2.substring(0, 30) + CLIPPED + "\n";
+
+        String out = new SecretRedactor(key, List.of(), false).redact(text);
+
+        assertFalse(out.contains(LONG_1));
+        assertFalse(out.contains(LONG_2.substring(0, 30)));
+        assertTrue(out.contains(SecretRedactor.SECRET));
+    }
+
+    @Test
+    void pgpArmorHeadersBelongToTheKey() {
+        SecretRedactor redactor = new SecretRedactor(null, List.of(), false);
+        String armor = "Version: GnuPG v2\nComment: x\n\n" + BODY_1 + "\n" + BODY_2 + "\n";
+
+        String head = redactor.redact(PGP_HEADER + "\n" + armor + "int x = 1;\n");
+        assertFalse(head.contains(BODY_1));
+        assertFalse(head.contains(BODY_2));
+        assertTrue(head.contains("int x = 1;"));
+
+        String tail = redactor.redact("int x = 1;\n" + armor + PGP_FOOTER + "\n");
+        assertFalse(tail.contains(BODY_1));
+        assertFalse(tail.contains(BODY_2));
+        assertTrue(tail.contains("int x = 1;"));
+    }
+
+    @Test
+    void commentedOutKeyIsMasked() {
+        SecretRedactor redactor = new SecretRedactor(null, List.of(), false);
+
+        for (String comment : List.of("# ", "// ")) {
+            String body = comment + BODY_1 + "\n" + comment + BODY_2 + "\n";
+
+            String head = redactor.redact(comment + HEADER + "\n" + body);
+            assertFalse(head.contains(BODY_1), comment);
+            assertFalse(head.contains(BODY_2), comment);
+
+            String tail = redactor.redact(body + comment + FOOTER + "\n");
+            assertFalse(tail.contains(BODY_1), comment);
+            assertFalse(tail.contains(BODY_2), comment);
+        }
+    }
+
+    @Test
+    void keyOnOneLineWithSpacesIsMaskedWhenClipped() {
+        SecretRedactor redactor = new SecretRedactor(null, List.of(), false);
+
+        String head = redactor.redact("3| KEY=\"" + HEADER + " " + LONG_1 + " " + LONG_2.substring(0, 30) + CLIPPED + "\n");
+        assertFalse(head.contains(LONG_1));
+        assertFalse(head.contains(LONG_2.substring(0, 30)));
+
+        String tail = redactor.redact(LONG_1 + " " + LONG_2 + " " + FOOTER);
+        assertFalse(tail.contains(LONG_1));
+        assertFalse(tail.contains(LONG_2));
+    }
+
+    @Test
+    void escapedLineBreaksInAValueAreSplit() {
+        String key = String.join("\\n", HEADER, BODY_1, BODY_2, FOOTER);
+        String text = "  20: int a = 1;\n  21: " + BODY_2 + "\n";
+
+        String out = new SecretRedactor(key, List.of(), false).redact(text);
+
+        assertEquals("  20: int a = 1;\n  21: " + SecretRedactor.SECRET + "\n", out);
+    }
+
+    @Test
+    void cutOffBlockInSearchResultWithSpaceInPathIsMasked() {
+        String text = "my dir/k.pem:1: " + HEADER + "\nmy dir/k.pem:2: " + BODY_1 + "\nmy dir/k.pem:3: " + BODY_2 + "\n";
+
+        String out = new SecretRedactor(null, List.of(), false).redact(text);
+
+        assertFalse(out.contains(BODY_1));
+        assertFalse(out.contains(BODY_2));
+    }
+
+    @Test
+    void longSpacedLineAfterALoneHeaderDoesNotStallRedaction() {
+        String spaced = "A ".repeat(100_000);
+        SecretRedactor redactor = new SecretRedactor("group-value-1", List.of(), false);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            redactor.redact(HEADER + spaced);
+            redactor.redact(spaced + FOOTER);
+        });
     }
 
     @Test
