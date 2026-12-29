@@ -100,6 +100,8 @@ public class CreateFindingService {
             }
             if (existingFinding != null) {
                 existingFinding.identifyBy(newFinding.getFingerprint());
+                // Before inheriting: a verdict this scan brought decides what may be inherited.
+                existingFinding.copyAiVerificationFrom(newFinding);
                 if (existingFinding.getStatus() != Finding.Status.SUPRESSED) {
                     existingFinding.updateStatus(Finding.Status.EXISTING, null);
                     // The finding was already known on this branch when the same one got suppressed on another.
@@ -108,7 +110,6 @@ public class CreateFindingService {
                         jiraTicketLifecycleService.onFindingSuppressed(existingFinding);
                     }
                 }
-                existingFinding.copyAiVerificationFrom(newFinding);
                 applyAiFalsePositive(existingFinding);
                 existingFinding.noteFindingDetected();  // Ensure updatedDate is always updated
                 findingRepository.saveAndFlush(existingFinding);
@@ -238,13 +239,14 @@ public class CreateFindingService {
 
     /**
      * Takes over a suppression in force elsewhere, along with who made it. The AI's suppression is not
-     * passed on to a finding a person re-activated against the AI's verdict.
+     * passed on to a finding a person re-activated against the AI's verdict, nor to one whose own
+     * assessment holds it real: the AI would reopen it at once, and the next scan would suppress it again.
      *
      * @return true when the finding took the suppression over
      */
-    private static boolean inheritUnlessOverridden(Finding finding, Finding.SuppressedReason reason,
+    private static boolean inheritUnlessAiIsOverruled(Finding finding, Finding.SuppressedReason reason,
                                                    LocalDate until, boolean madeByAi) {
-        if (madeByAi && finding.isAiOverriddenByUser()) {
+        if (madeByAi && (finding.isAiOverriddenByUser() || isAssessedAsReal(finding))) {
             return false;
         }
         finding.inheritSuppression(reason, until, madeByAi);
@@ -260,7 +262,7 @@ public class CreateFindingService {
         if (suppressed == null) {
             return false;
         }
-        return inheritUnlessOverridden(finding, suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(),
+        return inheritUnlessAiIsOverruled(finding, suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(),
                 Boolean.TRUE.equals(suppressed.getSuppressedByAi()));
     }
 
@@ -278,7 +280,7 @@ public class CreateFindingService {
         }
         SuppressedFindingProjection sameFingerprint = repoSuppressions.byFingerprint().get(identity);
         if (sameFingerprint != null) {
-            return inheritUnlessOverridden(finding, sameFingerprint.getSuppressedReason(), sameFingerprint.getSuppressedUntil(),
+            return inheritUnlessAiIsOverruled(finding, sameFingerprint.getSuppressedReason(), sameFingerprint.getSuppressedUntil(),
                     Boolean.TRUE.equals(sameFingerprint.getSuppressedByAi()));
         }
         if (!FindingFingerprint.LINE_BASED_SOURCES.contains(finding.getSource())) {
@@ -291,7 +293,7 @@ public class CreateFindingService {
                 codeRepo, finding.getVulnerability(), finding.getSource(), finding.getExplanation())) {
             if (file != null && file.equals(FindingFingerprint.fileOf(suppressed.getLocation()))
                     && isInForce(suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(), today)
-                    && inheritUnlessOverridden(finding, suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(),
+                    && inheritUnlessAiIsOverruled(finding, suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(),
                             suppressed.isSuppressedByAi())) {
                 return true;
             }
@@ -379,12 +381,17 @@ public class CreateFindingService {
         if (!finding.isSuppressedByAi()) {
             return;
         }
-        Finding.AiVerificationGrade grade = finding.getAiVerificationGrade();
-        if (grade != Finding.AiVerificationGrade.TRUE_POSITIVE && grade != Finding.AiVerificationGrade.UNCERTAIN) {
+        if (!isAssessedAsReal(finding)) {
             return;
         }
         finding.updateStatus(Finding.Status.EXISTING, null);
         addCommentOnce(finding, AI_REOPENED_COMMENT);
+    }
+
+    /** The finding's own assessment does not consider it a false positive. A finding never assessed has no say. */
+    private static boolean isAssessedAsReal(Finding finding) {
+        return finding.getAiVerificationGrade() == Finding.AiVerificationGrade.TRUE_POSITIVE
+                || finding.getAiVerificationGrade() == Finding.AiVerificationGrade.UNCERTAIN;
     }
 
     private void addCommentOnce(Finding finding, String message) {

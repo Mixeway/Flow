@@ -28,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -41,6 +43,7 @@ class AiSuppressionOwnershipTest {
     private static final String SUPPRESSED_COMMENT = "Assessed and suppressed by AI";
 
     private FindingRepository findingRepository;
+    private JiraTicketLifecycleService jiraTicketLifecycleService;
     private CreateFindingService createFindingService;
     private UpdateFindingService updateFindingService;
 
@@ -52,7 +55,7 @@ class AiSuppressionOwnershipTest {
     @BeforeEach
     void setUp() {
         findingRepository = mock(FindingRepository.class);
-        JiraTicketLifecycleService jiraTicketLifecycleService = mock(JiraTicketLifecycleService.class);
+        jiraTicketLifecycleService = mock(JiraTicketLifecycleService.class);
         when(findingRepository.saveAndFlush(any(Finding.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(findingRepository.save(any(Finding.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -194,6 +197,63 @@ class AiSuppressionOwnershipTest {
 
         assertEquals(Finding.Status.SUPRESSED, finding.getStatus());
         assertFalse(finding.isSuppressedByAi());
+    }
+
+    @Test
+    void findingWithItsOwnTruePositiveVerdictDoesNotInheritAnAiSuppression() {
+        Finding finding = graded(existing(main, 1L), Finding.AiVerificationGrade.TRUE_POSITIVE);
+        suppressedInRepo(suppression(true));
+
+        scan(main, List.of(finding), finding(main));
+
+        assertEquals(Finding.Status.EXISTING, finding.getStatus());
+        assertNotReopenedByAi(finding);
+        verify(jiraTicketLifecycleService, never()).onFindingSuppressed(finding);
+    }
+
+    @Test
+    void verdictBroughtByTheScanCountsBeforeInheriting() {
+        Finding finding = existing(main, 1L);
+        suppressedInRepo(suppression(true));
+
+        scan(main, List.of(finding), graded(finding(main), Finding.AiVerificationGrade.TRUE_POSITIVE));
+
+        assertEquals(Finding.Status.EXISTING, finding.getStatus());
+        assertEquals(Finding.AiVerificationGrade.TRUE_POSITIVE, finding.getAiVerificationGrade());
+        assertNotReopenedByAi(finding);
+        verify(jiraTicketLifecycleService, never()).onFindingSuppressed(finding);
+    }
+
+    @Test
+    void newFindingWithItsOwnTruePositiveVerdictStaysNew() {
+        suppressedInRepo(suppression(true));
+        Finding finding = graded(finding(main), Finding.AiVerificationGrade.TRUE_POSITIVE);
+
+        scan(main, List.of(), finding);
+
+        verify(findingRepository).saveAndFlush(finding);
+        assertEquals(Finding.Status.NEW, finding.getStatus());
+        assertEquals(List.of(), comments(finding));
+    }
+
+    @Test
+    void findingWithItsOwnTruePositiveVerdictStillInheritsAPersonsSuppression() {
+        Finding finding = graded(existing(main, 1L), Finding.AiVerificationGrade.TRUE_POSITIVE);
+        suppressedInRepo(suppression(false));
+
+        scan(main, List.of(finding), finding(main));
+
+        assertEquals(Finding.Status.SUPRESSED, finding.getStatus());
+        assertFalse(finding.isSuppressedByAi());
+    }
+
+    private static Finding graded(Finding finding, Finding.AiVerificationGrade grade) {
+        finding.setAiVerification(grade, 0.9, "r", "rec");
+        return finding;
+    }
+
+    private static void assertNotReopenedByAi(Finding finding) {
+        assertTrue(comments(finding).stream().noneMatch(message -> message.startsWith("Reopened by AI")));
     }
 
     private Finding suppressedByAiThenReactivatedByAPerson() {
