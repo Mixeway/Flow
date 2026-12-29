@@ -11,6 +11,8 @@ import io.mixeway.mixewayflowapi.domain.component.GetOrCreateComponentService;
 import io.mixeway.mixewayflowapi.domain.jira.JiraTicketLifecycleService;
 import io.mixeway.mixewayflowapi.domain.suppressrule.CheckSuppressRuleService;
 import io.mixeway.mixewayflowapi.domain.vulnerability.GetOrCreateVulnerabilityService;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningAlert;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningOccurrence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
@@ -23,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -51,9 +54,13 @@ class SecretRescanTest {
         when(findingRepository.saveAndFlush(any(Finding.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(findingRepository.findSuppressedInRepo(any())).thenReturn(List.of());
 
+        vulnerability = vulnerability(7L);
+        GetOrCreateVulnerabilityService vulnerabilities = mock(GetOrCreateVulnerabilityService.class);
+        when(vulnerabilities.getOrCreate(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(vulnerability);
+
         createFindingService = new CreateFindingService(
                 findingRepository,
-                mock(GetOrCreateVulnerabilityService.class),
+                vulnerabilities,
                 mock(CheckSuppressRuleService.class),
                 mock(GetOrCreateComponentService.class),
                 mock(UpdateCodeRepoService.class),
@@ -64,7 +71,6 @@ class SecretRescanTest {
         repo = mock(CodeRepo.class);
         when(repo.getName()).thenReturn("repo");
         main = mock(CodeRepoBranch.class);
-        vulnerability = vulnerability(7L);
     }
 
     @Test
@@ -204,6 +210,27 @@ class SecretRescanTest {
     }
 
     @Test
+    void loweredGitHubAlertKeepsItsRowAndItsAssessment() {
+        Finding row = alert();
+        ReflectionTestUtils.setField(row, "id", nextId++);
+        row.updateStatus(Finding.Status.EXISTING, null);
+        when(findingRepository.findByCodeRepoBranchAndSourceAndFingerprintIn(eq(main), eq(Finding.Source.SECRETS), any()))
+                .thenReturn(List.of(row));
+        createFindingService.saveSecretAssessment(main, List.of(CreateFindingService.SecretRow.of(row)),
+                new SecretAssessment(SecretClassification.TEST_CREDENTIAL, 0.85, "why", "rotate"));
+        Finding scanned = alert();
+
+        scan(List.of(row), scanned);
+
+        assertEquals(Finding.Status.EXISTING, row.getStatus());
+        assertEquals(Finding.Severity.HIGH, row.getSeverity());
+        assertEquals(Finding.Severity.CRITICAL, row.getOriginalSeverity());
+        assertEquals("TEST_CREDENTIAL", row.getAiClassification());
+        assertEquals("why", row.getAiVerificationReasoning());
+        verifyNoNewRows(scanned);
+    }
+
+    @Test
     void repeatedRescansKeepTheRowCount() {
         Finding first = row("a.env:3", "K1");
         Finding second = row("a.env:4", "K2");
@@ -239,6 +266,16 @@ class SecretRescanTest {
         Vulnerability vulnerability = mock(Vulnerability.class);
         when(vulnerability.getId()).thenReturn(id);
         return vulnerability;
+    }
+
+    /** A GitHub secret scanning alert as a scan records it. */
+    private Finding alert() {
+        SecretScanningAlert alert = new SecretScanningAlert();
+        alert.setNumber(4);
+        alert.setSecretType("generic_token");
+        alert.setSecret("K");
+        return createFindingService.mapSecretScanningOccurrenceToFinding(
+                new SecretScanningOccurrence(alert, "c0ffee00".repeat(5), "src/app.py", 12), repo, main);
     }
 
     private Finding secret(String location, String value) {
