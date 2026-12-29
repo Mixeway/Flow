@@ -6,6 +6,7 @@ import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvid
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvidence.PemType;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvidence.Place;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvidence.Variant;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretTriagePolicy.Citation;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretTriagePolicy.Verdict;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,6 +37,9 @@ class SecretTriagePolicyTest {
     private static final String PRIVATE_KEY_SENTENCE = "A private key cannot be assessed as not a secret.";
     private static final String OUTSIDE_SENTENCE = "The value also appears outside tests, examples and documentation.";
     private static final String PATH_SENTENCE = "Only the path suggests a mock; treated as a test credential.";
+
+    private static final String UNKNOWN_VALUE_SENTENCE =
+            "The value itself is not known, so it is not dismissed automatically.";
 
     private static final String SECRET_FILE = "src/test/java/AppTest.java";
     private static final String OTHER_LINE = "src/test/java/FakeServer.java:3 starts a stub";
@@ -88,13 +92,23 @@ class SecretTriagePolicyTest {
 
     // Rule 1: a live provider format
 
-    @Test
-    void liveFormatOverridesTheModel() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+    @ParameterizedTest
+    @ValueSource(strings = {"TEST_CREDENTIAL", "MOCK_OR_PLACEHOLDER", "NOT_A_SECRET", "PUBLIC_VALUE", "UNCERTAIN"})
+    void liveFormatOverridesTheModel(String classification) {
+        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict(classification, 0.95), true,
                 evidence().variant(Variant.LIVE).build());
 
         assertEquals(new SecretAssessment(REAL_SECRET, 0.95, "Because. " + LIVE_SENTENCE, "Rotate it."),
                 assessment);
+    }
+
+    @Test
+    void liveValueWithoutPeerAgreementIsStillARealSecret() {
+        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("NOT_A_SECRET", 0.1), false,
+                evidence().variant(Variant.LIVE).build());
+
+        assertEquals(REAL_SECRET, assessment.classification());
+        assertEquals("Because. " + LIVE_SENTENCE, assessment.reasoning());
     }
 
     @Test
@@ -114,9 +128,10 @@ class SecretTriagePolicyTest {
 
     // Rule 2: the second reviewer
 
-    @Test
-    void unconfirmedVerdictIsUncertain() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("TEST_CREDENTIAL", 0.5), false,
+    @ParameterizedTest
+    @ValueSource(strings = {"TEST_CREDENTIAL", "MOCK_OR_PLACEHOLDER", "NOT_A_SECRET", "PUBLIC_VALUE"})
+    void unconfirmedVerdictIsUncertain(String classification) {
+        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict(classification, 0.5), false,
                 evidence().build());
 
         assertEquals(new SecretAssessment(UNCERTAIN, 0.5, "Because. " + PEER_SENTENCE, "Rotate it."), assessment);
@@ -136,9 +151,10 @@ class SecretTriagePolicyTest {
 
     // Rule 3: confidence
 
-    @Test
-    void lowConfidenceIsUncertain() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("TEST_CREDENTIAL", 0.69), true,
+    @ParameterizedTest
+    @ValueSource(strings = {"TEST_CREDENTIAL", "MOCK_OR_PLACEHOLDER", "NOT_A_SECRET", "PUBLIC_VALUE"})
+    void lowConfidenceIsUncertain(String classification) {
+        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict(classification, 0.69), true,
                 evidence().build());
 
         assertEquals(UNCERTAIN, assessment.classification());
@@ -221,6 +237,20 @@ class SecretTriagePolicyTest {
                 .classification());
     }
 
+    @ParameterizedTest
+    @EnumSource(value = Variant.class, names = {"TEST", "LIVE"})
+    void testFormatValueNextToAPublicKeyHeaderIsNotPublic(Variant variant) {
+        for (Evidence evidence : List.of(evidence().pem(PemType.PUBLIC_KEY), evidence().sshPublicKey())) {
+            // A placeholder keeps rule 1 out of the way of the live format.
+            SecretEvidence facts = evidence.variant(variant).placeholder().build();
+
+            assertEquals(Optional.empty(), SecretTriagePolicy.decideWithoutLlm(facts));
+            SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("PUBLIC_VALUE", 0.95), true, facts);
+            assertEquals(UNCERTAIN, assessment.classification());
+            assertEquals("Because. " + PUBLIC_SENTENCE, assessment.reasoning());
+        }
+    }
+
     // Rule 4b: a private key is a secret
 
     @Test
@@ -233,13 +263,71 @@ class SecretTriagePolicyTest {
     }
 
     @Test
+    void encryptedPrivateKeyIsNeverNotASecret() {
+        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("NOT_A_SECRET", 0.95), true,
+                evidence().pem(PemType.ENCRYPTED_PRIVATE_KEY).build());
+
+        assertEquals(UNCERTAIN, assessment.classification());
+        assertEquals("Because. " + PRIVATE_KEY_SENTENCE, assessment.reasoning());
+    }
+
+    @Test
     void otherValuesMayBeNotASecret() {
         assertEquals(NOT_A_SECRET, SecretTriagePolicy
                 .conclude(verdict("NOT_A_SECRET", 0.95), true, evidence().pem(PemType.NONE).build())
                 .classification());
     }
 
+    // Rule 4c: an unknown value is not dismissed
+
+    @Test
+    void mockForAnUnknownValueIsUncertain() {
+        assertDismissalRefused("MOCK_OR_PLACEHOLDER");
+    }
+
+    @Test
+    void notASecretForAnUnknownValueIsUncertain() {
+        assertDismissalRefused("NOT_A_SECRET");
+    }
+
+    @Test
+    void testCredentialForAnUnknownValueIsKept() {
+        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
+                .conclude(verdict("TEST_CREDENTIAL", 0.95), true, evidence().unknownValue().build())
+                .classification());
+    }
+
     // Rule 5: a mock stays among tests
+
+    @Test
+    void mockInConfigWithoutACitationIsUncertainNotATestCredential() {
+        assertEquals(UNCERTAIN, SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+                evidence().places(place("app.yml", 4, PathClass.CONFIG)).build()).classification());
+    }
+
+    @Test
+    void lowConfidenceMockWithoutACitationIsUncertain() {
+        assertEquals(UNCERTAIN, SecretTriagePolicy
+                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.5), true, evidence().build()).classification());
+    }
+
+    @Test
+    void placeWithoutAPathClassCountsAsOutsideTests() {
+        assertEquals(UNCERTAIN, SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, OTHER_LINE),
+                true, evidence().places(place(SECRET_FILE, 12, null)).build()).classification());
+    }
+
+    @Test
+    void missingPlacesAndFilesDoNotBreakTheRules() {
+        SecretEvidence noPlaces = evidence().noPlaces().build();
+        SecretEvidence noFile = evidence().places(place(null, 12, PathClass.TEST)).build();
+
+        for (SecretEvidence facts : List.of(noPlaces, noFile)) {
+            assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
+                    .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, SECRET_FILE + ":12"), true, facts)
+                    .classification());
+        }
+    }
 
     @ParameterizedTest
     @EnumSource(value = PathClass.class, names = {"CI", "CONFIG", "CODE"})
@@ -334,6 +422,70 @@ class SecretTriagePolicyTest {
                 .classification());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "AppTest.java:12",
+            "/tmp/checkout/src/test/java/AppTest.java:12",
+            "/src/test/java/AppTest.java:12",
+            "**src/test/java/AppTest.java:12**",
+            "``src/test/java/AppTest.java:12``",
+            "[src/test/java/AppTest.java:12]",
+            "(src/test/java/AppTest.java:12)",
+            "- src/test/java/AppTest.java:12",
+            "././src/test/java/AppTest.java:12",
+            ".//src/test/java/AppTest.java:12",
+            "src//test/java/AppTest.java:12",
+            "\u200Bsrc/test/java/AppTest.java:12",
+            "\u00A0src/test/java/AppTest.java:12",
+            "`src/test/java/AppTest.java`:12",
+            "**AppTest.java**:12",
+            "src/test/java/AppTest.java\u200B:12",
+            "src/test/java/AppTest.java:10-14",
+            "src/test/java/AppTest.java:12-12"})
+    void ownLineInAnotherSpellingIsNotEnough(String citation) {
+        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
+                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true, evidence().build())
+                .classification());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "src/test/java/AppTest.java:0",
+            "localhost:8080",
+            "10:45 build",
+            "sha256:9f86d0",
+            "password:123456",
+            "src/test/java/:3",
+            "src/test/java/FakeServer.java:9-3",
+            "src/test/java/FakeServer.java:3-99999999999999999999"})
+    void textThatIsNotAFileLineIsNotACitation(String citation) {
+        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
+                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true, evidence().build())
+                .classification());
+    }
+
+    @Test
+    void rangeThatDoesNotCoverTheSecretsLineIsEnough() {
+        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
+                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, "src/test/java/AppTest.java:20-30"), true,
+                        evidence().build())
+                .classification());
+    }
+
+    @Test
+    void citationOfReadsPathAndLines() {
+        assertEquals(Optional.of(new Citation("src/test/java/AppTest.java", 12, 12)),
+                SecretTriagePolicy.citationOf("  `./src/test//java/AppTest.java:12` assigns it"));
+        assertEquals(Optional.of(new Citation("AppTest.java", 10, 14)),
+                SecretTriagePolicy.citationOf("**AppTest.java**:10-14"));
+        assertEquals(Optional.of(new Citation("ci/Dockerfile", 3, 3)),
+                SecretTriagePolicy.citationOf("ci/Dockerfile:3"));
+        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf("Dockerfile:3"));
+        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf("see AppTest.java:12"));
+        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf(""));
+        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf(null));
+    }
+
     // Reading the verdict
 
     @Test
@@ -369,6 +521,14 @@ class SecretTriagePolicyTest {
                 .classification());
     }
 
+    private static void assertDismissalRefused(String classification) {
+        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict(classification, 0.95), true,
+                evidence().unknownValue().build());
+
+        assertEquals(UNCERTAIN, assessment.classification());
+        assertEquals("Because. " + UNKNOWN_VALUE_SENTENCE, assessment.reasoning());
+    }
+
     private static Verdict verdict(String classification, double confidence, String... citations) {
         return new Verdict(classification, confidence, List.of(citations), "Because.", "Rotate it.");
     }
@@ -390,6 +550,20 @@ class SecretTriagePolicyTest {
         private boolean sshPublicKey;
         private List<Place> places = List.of(place(SECRET_FILE, 12, PathClass.TEST));
         private int occurrencesElsewhere;
+        private int length = 40;
+        private double entropy = 4.5;
+
+        /** What the builder of the evidence reports when the scanner gave no value. */
+        Evidence unknownValue() {
+            length = 0;
+            entropy = 0;
+            return this;
+        }
+
+        Evidence noPlaces() {
+            places = null;
+            return this;
+        }
 
         Evidence placeholder() {
             placeholder = true;
@@ -427,7 +601,7 @@ class SecretTriagePolicyTest {
         }
 
         SecretEvidence build() {
-            return new SecretEvidence(40, 4.5, "other", placeholder, knownExample, null, variant, pemType,
+            return new SecretEvidence(length, entropy, "other", placeholder, knownExample, null, variant, pemType,
                     sshPublicKey, null, places, 1, occurrencesElsewhere, List.of(), true);
         }
     }
