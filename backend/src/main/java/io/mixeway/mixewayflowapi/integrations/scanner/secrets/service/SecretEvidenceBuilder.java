@@ -68,11 +68,13 @@ public class SecretEvidenceBuilder {
             "[^\\p{L}\\p{N}]+|(?<=\\p{Ll})(?=\\p{Lu})|(?<=\\p{L})(?=\\p{N})|(?<=\\p{N})(?=\\p{L})");
     private static final Set<String> FIXTURE_TOKENS = Set.of("fixture", "fixtures", "testdata");
     private static final Set<String> MOCK_TOKENS = Set.of("mock", "mocks", "stub", "stubs");
-    private static final Set<String> TEST_TOKENS = Set.of("test", "tests", "spec", "specs");
-    private static final Set<String> EXAMPLE_TOKENS =
-            Set.of("example", "examples", "sample", "samples", "demo", "demos");
-    /** Only in a file name: a templates directory holds production files in Helm, Spring and Django. */
-    private static final Set<String> TEMPLATE_TOKENS = Set.of("template", "templates");
+    private static final Set<String> TEST_TOKENS = Set.of("test", "tests");
+    private static final Set<String> EXAMPLE_TOKENS = Set.of("example", "examples", "sample", "samples");
+    /* Words that production code uses too (KeySpec, EmailTemplate, openapi-spec) count only when they stand alone. */
+    private static final Set<String> SPEC_WORDS = Set.of("spec", "specs");
+    private static final Set<String> DEMO_DIRECTORIES = Set.of("demo", "demos");
+    private static final Set<String> EXAMPLE_NAME_PARTS =
+            Set.of("example", "examples", "sample", "samples", "template", "templates", "demo", "demos");
     private static final List<String> DOC_EXTENSIONS = List.of(".md", ".rst", ".adoc");
     private static final List<String> CONFIG_EXTENSIONS =
             List.of(".yml", ".yaml", ".properties", ".json", ".toml", ".ini", ".conf", ".xml");
@@ -334,24 +336,11 @@ public class SecretEvidenceBuilder {
     /** The first class that applies, in the order of {@link PathClass}. */
     private static PathClass pathClass(String file) {
         String path = "/" + file.replace('\\', '/');
-        Set<String> tokens = PATH_TOKEN_BOUNDARY.splitAsStream(path)
-                .map(token -> token.toLowerCase(Locale.ROOT))
-                .collect(Collectors.toSet());
         String lower = path.toLowerCase(Locale.ROOT);
         String name = lower.substring(lower.lastIndexOf('/') + 1);
-        if (!Collections.disjoint(tokens, FIXTURE_TOKENS)) {
-            return PathClass.FIXTURE;
-        }
-        if (!Collections.disjoint(tokens, MOCK_TOKENS)) {
-            return PathClass.MOCK;
-        }
-        if (!Collections.disjoint(tokens, TEST_TOKENS)) {
-            return PathClass.TEST;
-        }
-        if (!Collections.disjoint(tokens, EXAMPLE_TOKENS)
-                || PATH_TOKEN_BOUNDARY.splitAsStream(path.substring(path.lastIndexOf('/') + 1))
-                .anyMatch(token -> TEMPLATE_TOKENS.contains(token.toLowerCase(Locale.ROOT)))) {
-            return PathClass.EXAMPLE;
+        PathClass testLike = testLikeClass(path);
+        if (testLike != null) {
+            return testLike;
         }
         if (lower.contains("/docs/") || lower.contains("/doc/") || DOC_EXTENSIONS.stream().anyMatch(name::endsWith)) {
             return PathClass.DOCS;
@@ -364,6 +353,51 @@ public class SecretEvidenceBuilder {
             return PathClass.CONFIG;
         }
         return PathClass.CODE;
+    }
+
+    /**
+     * The class of a test-like path, or null. Such a class weakens a finding, so only unambiguous names give it:
+     * a word within the file name of production code is not enough.
+     */
+    private static PathClass testLikeClass(String path) {
+        int slash = path.lastIndexOf('/');
+        String[] directories = path.substring(0, slash).split("/");
+        String name = path.substring(slash + 1);
+        Set<String> directoryTokens = Arrays.stream(directories)
+                .flatMap(directory -> tokens(directory).stream())
+                .collect(Collectors.toSet());
+        Set<String> wholeDirectories = Arrays.stream(directories)
+                .map(directory -> directory.toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        Set<String> nameTokens = tokens(name);
+        Set<String> nameParts = Arrays.stream(name.toLowerCase(Locale.ROOT).split("\\."))
+                .collect(Collectors.toSet());
+
+        if (shareAny(directoryTokens, FIXTURE_TOKENS) || shareAny(nameTokens, FIXTURE_TOKENS)) {
+            return PathClass.FIXTURE;
+        }
+        if (shareAny(directoryTokens, MOCK_TOKENS) || shareAny(nameTokens, MOCK_TOKENS)) {
+            return PathClass.MOCK;
+        }
+        if (shareAny(directoryTokens, TEST_TOKENS) || shareAny(nameTokens, TEST_TOKENS)
+                || shareAny(wholeDirectories, SPEC_WORDS) || shareAny(nameParts, SPEC_WORDS)) {
+            return PathClass.TEST;
+        }
+        if (shareAny(directoryTokens, EXAMPLE_TOKENS) || shareAny(wholeDirectories, DEMO_DIRECTORIES)
+                || shareAny(nameParts, EXAMPLE_NAME_PARTS)) {
+            return PathClass.EXAMPLE;
+        }
+        return null;
+    }
+
+    private static Set<String> tokens(String segment) {
+        return PATH_TOKEN_BOUNDARY.splitAsStream(segment)
+                .map(token -> token.toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+    }
+
+    private static boolean shareAny(Set<String> words, Set<String> wanted) {
+        return !Collections.disjoint(words, wanted);
     }
 
     /** The environment the path names: in the file name first, else in a directory. */

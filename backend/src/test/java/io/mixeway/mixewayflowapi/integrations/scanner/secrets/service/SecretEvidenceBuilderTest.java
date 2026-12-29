@@ -144,6 +144,17 @@ class SecretEvidenceBuilderTest {
         assertClass(PathClass.EXAMPLE, ".env.template");
         assertClass(PathClass.EXAMPLE, "config.template.yml");
         assertClass(PathClass.EXAMPLE, "examples/main.go");
+        assertClass(PathClass.CODE, "src/main/java/EmailTemplate.java");
+        assertClass(PathClass.CODE, "src/main/java/SampleRateConverter.java");
+        assertClass(PathClass.CODE, "src/main/java/ExampleMatcherConfig.java");
+        assertClass(PathClass.CODE, "src/main/java/KeySpec.java");
+        assertClass(PathClass.CONFIG, "openapi-spec/api.yml");
+        assertClass(PathClass.TEST, "spec/models/user.rb");
+        assertClass(PathClass.TEST, "web/app.spec.ts");
+        assertClass(PathClass.EXAMPLE, "config.sample.yml");
+        assertClass(PathClass.EXAMPLE, "examples/app/config.yml");
+        assertClass(PathClass.EXAMPLE, "demo/Main.java");
+        assertClass(PathClass.CODE, "demo-service/src/main/java/Main.java");
     }
 
     @Test
