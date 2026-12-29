@@ -130,7 +130,7 @@ public class SecretEvidenceBuilder {
                 value == null ? 0 : value.length(),
                 value == null ? 0 : entropy(value),
                 value == null ? "other" : shape(value),
-                value != null && isPlaceholder(value),
+                value != null && isPlaceholder(value, format),
                 value != null && tokenFormats.isKnownExample(value),
                 format == null ? null : format.provider(),
                 format == null ? Variant.NONE : format.variant(),
@@ -173,11 +173,23 @@ public class SecretEvidenceBuilder {
         return "other";
     }
 
-    /** Values that are written to be replaced. */
-    private static boolean isPlaceholder(String value) {
+    /**
+     * Values that are written to be replaced. In a live provider format the whole rest after the prefix has to be a
+     * placeholder: a key's random part may well contain one of the words.
+     */
+    private static boolean isPlaceholder(String value, SecretTokenFormats.Format format) {
+        if (format != null && format.variant() == Variant.LIVE) {
+            String rest = value.substring(format.prefix().length());
+            return !rest.isEmpty()
+                    && (PLACEHOLDER_WORDS.contains(rest.toLowerCase(Locale.ROOT)) || hasPlaceholderShape(rest));
+        }
         String lower = value.toLowerCase(Locale.ROOT);
-        return PLACEHOLDER_WORDS.stream().anyMatch(lower::contains)
-                || ANGLE_BRACKETS.matcher(value).matches()
+        return PLACEHOLDER_WORDS.stream().anyMatch(lower::contains) || hasPlaceholderShape(value);
+    }
+
+    private static boolean hasPlaceholderShape(String value) {
+        String lower = value.toLowerCase(Locale.ROOT);
+        return ANGLE_BRACKETS.matcher(value).matches()
                 || VARIABLE_REFERENCE.matcher(value).matches()
                 || lower.chars().distinct().count() == 1
                 || isSequence(lower);

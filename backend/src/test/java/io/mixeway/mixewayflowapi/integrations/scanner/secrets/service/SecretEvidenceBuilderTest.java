@@ -67,6 +67,30 @@ class SecretEvidenceBuilderTest {
     }
 
     @Test
+    void placeholderWordInsideALiveFormatIsNotAPlaceholder() {
+        for (String rest : List.of("q7Lp2" + "xXx" + "9sT4kWm1Zr8Nd3Hb", "q7Lp2" + "FakE" + "9sT4kWm1Zr8Nd3Hb")) {
+            SecretEvidence evidence = evidenceOf("sk_live_" + rest);
+
+            assertEquals(Variant.LIVE, evidence.variant());
+            assertFalse(evidence.placeholder(), rest);
+        }
+    }
+
+    @Test
+    void liveFormatWhoseWholeRestIsAPlaceholderIsOne() {
+        for (String rest : List.of("x".repeat(16), "example", "EXAMPLE", "0".repeat(24), "abcdefghijkl", "<your-key>", "${KEY}")) {
+            assertTrue(evidenceOf("sk_live_" + rest).placeholder(), rest);
+        }
+        assertFalse(evidenceOf("sk_live_").placeholder());
+    }
+
+    @Test
+    void placeholderWordInsideAnyOtherValueStillCounts() {
+        assertTrue(evidenceOf("q7Lp2" + "dummy" + "9sT4").placeholder());
+        assertTrue(evidenceOf("sk_test_" + "q7Lp2" + "dummy" + "9sT4").placeholder());
+    }
+
+    @Test
     void randomValueIsNotAPlaceholder() {
         SecretEvidence evidence = evidenceOf(RANDOM);
 

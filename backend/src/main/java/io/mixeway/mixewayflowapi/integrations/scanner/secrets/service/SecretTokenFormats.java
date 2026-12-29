@@ -24,7 +24,7 @@ import java.util.stream.Stream;
 public class SecretTokenFormats {
 
     /** The format a value's prefix identifies. */
-    public record Format(String provider, SecretEvidence.Variant variant) {}
+    public record Format(String provider, SecretEvidence.Variant variant, String prefix) {}
 
     private record Prefix(String prefix, String provider) {}
 
@@ -63,7 +63,7 @@ public class SecretTokenFormats {
 
     private static List<Entry> entries(List<Prefix> prefixes, SecretEvidence.Variant variant) {
         return prefixes.stream()
-                .map(prefix -> new Entry(prefix.prefix(), new Format(prefix.provider(), variant)))
+                .map(prefix -> new Entry(prefix.prefix(), new Format(prefix.provider(), variant, prefix.prefix())))
                 .toList();
     }
 

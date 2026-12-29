@@ -211,6 +211,17 @@ class SecretFindingVerificationServiceTest {
     }
 
     @Test
+    void liveKeyWithAPlaceholderWordInsideStaysARealSecret() throws IOException {
+        String key = "sk_live_" + "q9Zt7" + "xXx" + "LmX2vB8nR4kWc3Hd";
+        write("app.env", "KEY=" + key + "\n");
+        script(verdict("NOT_A_SECRET", 0.95), agree(true));
+
+        assess(candidate(key, "app.env", 1));
+
+        assertEquals(SecretClassification.REAL_SECRET, saved().classification());
+    }
+
+    @Test
     void evidenceThatOnlyCitesTheSecretsOwnLineDoesNotKeepAMock() throws IOException {
         write("src/test/resources/app.env", "# local\nPASSWORD=" + VALUE + "\n");
         script(verdict("MOCK_OR_PLACEHOLDER", 0.9, "src/test/resources/app.env:2 — the value is assigned"), agree(true));
