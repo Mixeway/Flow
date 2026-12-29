@@ -9,10 +9,9 @@ import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvid
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The last word on a flagged secret. The model that assesses it reads files the repository's author controls, so
@@ -27,11 +26,8 @@ public final class SecretTriagePolicy {
     public record Verdict(String classification, double confidence, List<String> evidence,
                           String reasoning, String recommendation) {}
 
-    /**
-     * The file and the lines an evidence entry points at: from the smallest to the largest number of the location,
-     * columns included.
-     */
-    public record Citation(String path, int startLine, int endLine) {}
+    /** A cited place, resolved against the checkout: file is the canonical repo-relative path of an existing file. */
+    public record Citation(String file, int firstLine, int lastLine) {}
 
     /** What a verdict can claim. Which kind of public value it is, the format decides and not the model. */
     private enum Claim {
@@ -40,19 +36,6 @@ public final class SecretTriagePolicy {
 
     /** The class a rule puts in place of the claim, and what it adds to the reasoning; the sentence may be null. */
     private record Ruling(SecretClassification classification, String sentence) {}
-
-    /** The start of an evidence entry that points at lines: a path, a colon and a number, perhaps after an L. */
-    private static final Pattern CITATION = Pattern.compile("([^\\s\\p{Z}:]+):(?=[Ll]?\\d)");
-
-    /**
-     * The next piece of what follows the colon: a number, or whatever may stand between the numbers of a location.
-     * It is read piece by piece, so that no way of naming several lines has to be known in advance.
-     */
-    private static final Pattern LOCATION = Pattern.compile(
-            "\\G(?:(\\d++)|[\\s\\p{Z}Ll.,:;#\\-\\u2010-\\u2014\\u2212]|(?:to|and)(?!\\p{L}))");
-
-    /** A last path segment that ends like a file name. */
-    private static final Pattern EXTENSION = Pattern.compile("\\.[\\p{L}\\p{N}]{1,10}$");
 
     private static final Set<PathClass> HARMLESS_PATHS = EnumSet.of(
             PathClass.FIXTURE, PathClass.MOCK, PathClass.TEST, PathClass.EXAMPLE, PathClass.DOCS);
@@ -76,9 +59,11 @@ public final class SecretTriagePolicy {
 
     /**
      * The assessment that follows from the model's verdict. The rules run in order and the first one that changes
-     * the claimed class ends the evaluation.
+     * the claimed class ends the evaluation. The citations are the verdict's evidence as resolved against the
+     * checkout; no rule reads the model's own text of it.
      */
-    public static SecretAssessment conclude(Verdict verdict, boolean peerAgreed, SecretEvidence evidence) {
+    public static SecretAssessment conclude(Verdict verdict, boolean peerAgreed, SecretEvidence evidence,
+                                            List<Citation> citations) {
         Claim claim = claimOf(verdict.classification());
         double confidence = confidenceOf(verdict.confidence());
 
@@ -89,7 +74,7 @@ public final class SecretTriagePolicy {
                 .or(() -> dismissedPrivateKey(claim, evidence))
                 .or(() -> dismissedUnknownValue(claim, evidence))
                 .or(() -> mockUsedOutsideTests(claim, evidence))
-                .or(() -> mockSupportedOnlyByItsPath(claim, verdict.evidence(), evidence));
+                .or(() -> mockSupportedOnlyByItsPath(claim, citations, evidence));
 
         SecretClassification classification = ruling.map(Ruling::classification)
                 // Rule 4 always rules on a public value, so every claim left over is a stored class.
@@ -168,99 +153,33 @@ public final class SecretTriagePolicy {
     }
 
     /** Rule 6: anyone can put a real key in a test directory, so the path alone does not dismiss it. */
-    private static Optional<Ruling> mockSupportedOnlyByItsPath(Claim claim, List<String> citations,
+    private static Optional<Ruling> mockSupportedOnlyByItsPath(Claim claim, List<Citation> citations,
                                                               SecretEvidence evidence) {
         if (claim != Claim.MOCK_OR_PLACEHOLDER || evidence.looksLikeAPlaceholder()
-                || citesAnotherLine(citations, evidence)) {
+                || citesAnotherPlace(citations, evidence)) {
             return Optional.empty();
         }
         return ruling(SecretClassification.TEST_CREDENTIAL,
                 "Only the path suggests a mock; treated as a test credential.");
     }
 
-    /**
-     * The lines an evidence entry points at; empty for a null entry and for text that does not start with a file and
-     * a line. Markup around the entry or the path is ignored, so that it cannot disguise the file.
-     */
-    public static Optional<Citation> citationOf(String evidenceEntry) {
-        if (evidenceEntry == null) {
-            return Optional.empty();
-        }
-        int from = 0;
-        while (from < evidenceEntry.length() && !isPathCharacter(evidenceEntry.codePointAt(from))) {
-            from += Character.charCount(evidenceEntry.codePointAt(from));
-        }
-        String entry = evidenceEntry.substring(from);
-        Matcher citation = CITATION.matcher(entry);
-        if (!citation.lookingAt()) {
-            return Optional.empty();
-        }
-        String path = normalised(withoutTrailingMarkup(citation.group(1)));
-        Matcher location = LOCATION.matcher(entry).region(citation.end(), entry.length());
-        int start = Integer.MAX_VALUE;
-        int end = 0;
-        while (location.find()) {
-            if (location.group(1) != null) {
-                int line = lineNumber(location.group(1));
-                if (line == 0) {
-                    return Optional.empty();
-                }
-                start = Math.min(start, line);
-                end = Math.max(end, line);
-            }
-        }
-        return looksLikeAFile(path) ? Optional.of(new Citation(path, start, end)) : Optional.empty();
+    /** Whether a citation points somewhere else than the secret's own places. */
+    private static boolean citesAnotherPlace(List<Citation> citations, SecretEvidence evidence) {
+        return citations != null && citations.stream()
+                .filter(Objects::nonNull)
+                .anyMatch(citation -> placesOf(evidence).stream().noneMatch(place -> isAt(place, citation)));
     }
 
-    /** Whether an entry cites something other than the secret's own places. */
-    private static boolean citesAnotherLine(List<String> entries, SecretEvidence evidence) {
-        if (entries == null) {
+    private static boolean isAt(SecretEvidence.Place place, Citation citation) {
+        if (place == null || place.file() == null
+                || place.line() < citation.firstLine() || place.line() > citation.lastLine()) {
             return false;
         }
-        return entries.stream()
-                .map(SecretTriagePolicy::citationOf)
-                .flatMap(Optional::stream)
-                .anyMatch(citation -> placesOf(evidence).stream().noneMatch(place -> isOwnLine(citation, place)));
-    }
-
-    /** A shortened or an absolute spelling of the place's path is still the place. */
-    private static boolean isOwnLine(Citation citation, SecretEvidence.Place place) {
-        if (place.file() == null || place.line() < citation.startLine() || place.line() > citation.endLine()) {
-            return false;
+        String file = place.file().replace('\\', '/');
+        while (file.startsWith("./")) {
+            file = file.substring(2);
         }
-        String own = normalised(place.file());
-        String cited = citation.path();
-        return own.equals(cited) || own.endsWith("/" + cited) || cited.endsWith("/" + own);
-    }
-
-    private static boolean isPathCharacter(int c) {
-        return Character.isLetterOrDigit(c) || c == '/' || c == '.' || c == '_' || c == '~';
-    }
-
-    /** Closing back-ticks, asterisks, brackets and invisible characters between a path and its colon. */
-    private static String withoutTrailingMarkup(String path) {
-        int to = path.length();
-        while (to > 0 && !isPathCharacter(path.codePointBefore(to))) {
-            to -= Character.charCount(path.codePointBefore(to));
-        }
-        return path.substring(0, to);
-    }
-
-    private static String normalised(String path) {
-        String result = path.replace('\\', '/').replaceAll("/{2,}", "/");
-        while (result.startsWith("./")) {
-            result = result.substring(2);
-        }
-        return result;
-    }
-
-    private static boolean looksLikeAFile(String path) {
-        return !path.endsWith("/") && (path.contains("/") || EXTENSION.matcher(path).find());
-    }
-
-    /** Zero, which no file has, for a number too long to be a line. */
-    private static int lineNumber(String digits) {
-        return digits.length() <= 9 ? Integer.parseInt(digits) : 0;
+        return file.equals(citation.file());
     }
 
     private static List<SecretEvidence.Place> placesOf(SecretEvidence evidence) {

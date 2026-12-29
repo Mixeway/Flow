@@ -42,7 +42,8 @@ class SecretTriagePolicyTest {
             "The value itself is not known, so it is not dismissed automatically.";
 
     private static final String SECRET_FILE = "src/test/java/AppTest.java";
-    private static final String OTHER_LINE = "src/test/java/FakeServer.java:3 starts a stub";
+    private static final String OTHER_FILE = "src/test/java/FakeServer.java";
+    private static final Citation ELSEWHERE = new Citation(OTHER_FILE, 3, 3);
 
     // Decisions without the model
 
@@ -95,7 +96,7 @@ class SecretTriagePolicyTest {
     @ParameterizedTest
     @ValueSource(strings = {"TEST_CREDENTIAL", "MOCK_OR_PLACEHOLDER", "NOT_A_SECRET", "PUBLIC_VALUE", "UNCERTAIN"})
     void liveFormatOverridesTheModel(String classification) {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict(classification, 0.95), true,
+        SecretAssessment assessment = conclude(verdict(classification, 0.95), true,
                 evidence().variant(Variant.LIVE).build());
 
         assertEquals(new SecretAssessment(REAL_SECRET, 0.95, "Because. " + LIVE_SENTENCE, "Rotate it."),
@@ -104,7 +105,7 @@ class SecretTriagePolicyTest {
 
     @Test
     void liveValueWithoutPeerAgreementIsStillARealSecret() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("NOT_A_SECRET", 0.1), false,
+        SecretAssessment assessment = conclude(verdict("NOT_A_SECRET", 0.1), false,
                 evidence().variant(Variant.LIVE).build());
 
         assertEquals(REAL_SECRET, assessment.classification());
@@ -113,8 +114,7 @@ class SecretTriagePolicyTest {
 
     @Test
     void documentedExampleInLiveFormatStaysAMock() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, OTHER_LINE),
-                true, evidence().variant(Variant.LIVE).knownExample().build());
+        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().variant(Variant.LIVE).knownExample().build(), ELSEWHERE);
 
         assertEquals(MOCK_OR_PLACEHOLDER, assessment.classification());
         assertEquals("Because.", assessment.reasoning());
@@ -122,7 +122,7 @@ class SecretTriagePolicyTest {
 
     @Test
     void placeholderInLiveFormatStaysAMock() {
-        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+        assertEquals(MOCK_OR_PLACEHOLDER, conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
                 evidence().variant(Variant.LIVE).placeholder().build()).classification());
     }
 
@@ -131,7 +131,7 @@ class SecretTriagePolicyTest {
     @ParameterizedTest
     @ValueSource(strings = {"TEST_CREDENTIAL", "MOCK_OR_PLACEHOLDER", "NOT_A_SECRET", "PUBLIC_VALUE"})
     void unconfirmedVerdictIsUncertain(String classification) {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict(classification, 0.5), false,
+        SecretAssessment assessment = conclude(verdict(classification, 0.5), false,
                 evidence().build());
 
         assertEquals(new SecretAssessment(UNCERTAIN, 0.5, "Because. " + PEER_SENTENCE, "Rotate it."), assessment);
@@ -140,12 +140,12 @@ class SecretTriagePolicyTest {
     @Test
     void confirmedVerdictStands() {
         assertEquals(new SecretAssessment(TEST_CREDENTIAL, 0.8, "Because.", "Rotate it."),
-                SecretTriagePolicy.conclude(verdict("TEST_CREDENTIAL", 0.8), true, evidence().build()));
+                conclude(verdict("TEST_CREDENTIAL", 0.8), true, evidence().build()));
     }
 
     @Test
     void uncertainVerdictNeedsNoPeerAndNoConfidence() {
-        assertEquals("Because.", SecretTriagePolicy.conclude(verdict("UNCERTAIN", 0.1), false, evidence().build())
+        assertEquals("Because.", conclude(verdict("UNCERTAIN", 0.1), false, evidence().build())
                 .reasoning());
     }
 
@@ -154,7 +154,7 @@ class SecretTriagePolicyTest {
     @ParameterizedTest
     @ValueSource(strings = {"TEST_CREDENTIAL", "MOCK_OR_PLACEHOLDER", "NOT_A_SECRET", "PUBLIC_VALUE"})
     void lowConfidenceIsUncertain(String classification) {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict(classification, 0.69), true,
+        SecretAssessment assessment = conclude(verdict(classification, 0.69), true,
                 evidence().build());
 
         assertEquals(UNCERTAIN, assessment.classification());
@@ -164,21 +164,20 @@ class SecretTriagePolicyTest {
 
     @Test
     void confidenceAtTheThresholdIsEnough() {
-        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
-                .conclude(verdict("TEST_CREDENTIAL", SecretTriagePolicy.MIN_CONFIDENCE), true, evidence().build())
+        assertEquals(TEST_CREDENTIAL, conclude(verdict("TEST_CREDENTIAL", SecretTriagePolicy.MIN_CONFIDENCE), true, evidence().build())
                 .classification());
     }
 
     @Test
     void realSecretNeedsNoPeerAndNoConfidence() {
         assertEquals(new SecretAssessment(REAL_SECRET, 0.3, "Because.", "Rotate it."),
-                SecretTriagePolicy.conclude(verdict("REAL_SECRET", 0.3), false, evidence().build()));
+                conclude(verdict("REAL_SECRET", 0.3), false, evidence().build()));
     }
 
     @ParameterizedTest
     @ValueSource(doubles = {85, 1.01, -0.5, Double.NaN, Double.POSITIVE_INFINITY})
     void confidenceOutsideTheScaleCountsAsZero(double confidence) {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("TEST_CREDENTIAL", confidence), true,
+        SecretAssessment assessment = conclude(verdict("TEST_CREDENTIAL", confidence), true,
                 evidence().build());
 
         assertEquals(UNCERTAIN, assessment.classification());
@@ -191,26 +190,25 @@ class SecretTriagePolicyTest {
     @EnumSource(value = PemType.class, names = {"PUBLIC_KEY", "CERTIFICATE"})
     void publicValueWithAPublicPemHeaderIsPublicKeyMaterial(PemType pemType) {
         assertEquals(new SecretAssessment(PUBLIC_KEY_MATERIAL, 0.95, "Because.", "Rotate it."),
-                SecretTriagePolicy.conclude(verdict("PUBLIC_VALUE", 0.95), true, evidence().pem(pemType).build()));
+                conclude(verdict("PUBLIC_VALUE", 0.95), true, evidence().pem(pemType).build()));
     }
 
     @Test
     void publicValueThatIsAnSshKeyIsPublicKeyMaterial() {
-        assertEquals(PUBLIC_KEY_MATERIAL, SecretTriagePolicy
-                .conclude(verdict("PUBLIC_VALUE", 0.95), true, evidence().sshPublicKey().build())
+        assertEquals(PUBLIC_KEY_MATERIAL, conclude(verdict("PUBLIC_VALUE", 0.95), true, evidence().sshPublicKey().build())
                 .classification());
     }
 
     @Test
     void publicValueInAPublicProviderFormatIsAPublicIdentifier() {
         assertEquals(new SecretAssessment(PUBLIC_IDENTIFIER, 0.95, "Because.", "Rotate it."),
-                SecretTriagePolicy.conclude(verdict("PUBLIC_VALUE", 0.95), true,
+                conclude(verdict("PUBLIC_VALUE", 0.95), true,
                         evidence().variant(Variant.PUBLIC).build()));
     }
 
     @Test
     void publicValueWithoutAPublicFormatIsUncertain() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("PUBLIC_VALUE", 0.95), true,
+        SecretAssessment assessment = conclude(verdict("PUBLIC_VALUE", 0.95), true,
                 evidence().build());
 
         assertEquals(UNCERTAIN, assessment.classification());
@@ -220,7 +218,7 @@ class SecretTriagePolicyTest {
     @ParameterizedTest
     @EnumSource(value = PemType.class, names = {"PRIVATE_KEY", "ENCRYPTED_PRIVATE_KEY"})
     void privateKeyIsNeverPublic(PemType pemType) {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("PUBLIC_VALUE", 0.95), true,
+        SecretAssessment assessment = conclude(verdict("PUBLIC_VALUE", 0.95), true,
                 evidence().pem(pemType).sshPublicKey().variant(Variant.PUBLIC).build());
 
         assertEquals(UNCERTAIN, assessment.classification());
@@ -230,10 +228,8 @@ class SecretTriagePolicyTest {
     @ParameterizedTest
     @ValueSource(strings = {"PUBLIC_KEY_MATERIAL", "PUBLIC_IDENTIFIER"})
     void theModelsOwnPublicClassIsDecidedByTheFormat(String classification) {
-        assertEquals(UNCERTAIN, SecretTriagePolicy
-                .conclude(verdict(classification, 0.95), true, evidence().build()).classification());
-        assertEquals(PUBLIC_IDENTIFIER, SecretTriagePolicy
-                .conclude(verdict(classification, 0.95), true, evidence().variant(Variant.PUBLIC).build())
+        assertEquals(UNCERTAIN, conclude(verdict(classification, 0.95), true, evidence().build()).classification());
+        assertEquals(PUBLIC_IDENTIFIER, conclude(verdict(classification, 0.95), true, evidence().variant(Variant.PUBLIC).build())
                 .classification());
     }
 
@@ -245,7 +241,7 @@ class SecretTriagePolicyTest {
             SecretEvidence facts = evidence.variant(variant).placeholder().build();
 
             assertEquals(Optional.empty(), SecretTriagePolicy.decideWithoutLlm(facts));
-            SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("PUBLIC_VALUE", 0.95), true, facts);
+            SecretAssessment assessment = conclude(verdict("PUBLIC_VALUE", 0.95), true, facts);
             assertEquals(UNCERTAIN, assessment.classification());
             assertEquals("Because. " + PUBLIC_SENTENCE, assessment.reasoning());
         }
@@ -255,7 +251,7 @@ class SecretTriagePolicyTest {
 
     @Test
     void privateKeyIsNeverNotASecret() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("NOT_A_SECRET", 0.95), true,
+        SecretAssessment assessment = conclude(verdict("NOT_A_SECRET", 0.95), true,
                 evidence().pem(PemType.PRIVATE_KEY).build());
 
         assertEquals(UNCERTAIN, assessment.classification());
@@ -264,7 +260,7 @@ class SecretTriagePolicyTest {
 
     @Test
     void encryptedPrivateKeyIsNeverNotASecret() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("NOT_A_SECRET", 0.95), true,
+        SecretAssessment assessment = conclude(verdict("NOT_A_SECRET", 0.95), true,
                 evidence().pem(PemType.ENCRYPTED_PRIVATE_KEY).build());
 
         assertEquals(UNCERTAIN, assessment.classification());
@@ -273,8 +269,7 @@ class SecretTriagePolicyTest {
 
     @Test
     void otherValuesMayBeNotASecret() {
-        assertEquals(NOT_A_SECRET, SecretTriagePolicy
-                .conclude(verdict("NOT_A_SECRET", 0.95), true, evidence().pem(PemType.NONE).build())
+        assertEquals(NOT_A_SECRET, conclude(verdict("NOT_A_SECRET", 0.95), true, evidence().pem(PemType.NONE).build())
                 .classification());
     }
 
@@ -292,8 +287,7 @@ class SecretTriagePolicyTest {
 
     @Test
     void testCredentialForAnUnknownValueIsKept() {
-        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
-                .conclude(verdict("TEST_CREDENTIAL", 0.95), true, evidence().unknownValue().build())
+        assertEquals(TEST_CREDENTIAL, conclude(verdict("TEST_CREDENTIAL", 0.95), true, evidence().unknownValue().build())
                 .classification());
     }
 
@@ -301,20 +295,18 @@ class SecretTriagePolicyTest {
 
     @Test
     void mockInConfigWithoutACitationIsUncertainNotATestCredential() {
-        assertEquals(UNCERTAIN, SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+        assertEquals(UNCERTAIN, conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
                 evidence().places(place("app.yml", 4, PathClass.CONFIG)).build()).classification());
     }
 
     @Test
     void lowConfidenceMockWithoutACitationIsUncertain() {
-        assertEquals(UNCERTAIN, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.5), true, evidence().build()).classification());
+        assertEquals(UNCERTAIN, conclude(verdict("MOCK_OR_PLACEHOLDER", 0.5), true, evidence().build()).classification());
     }
 
     @Test
     void placeWithoutAPathClassCountsAsOutsideTests() {
-        assertEquals(UNCERTAIN, SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, OTHER_LINE),
-                true, evidence().places(place(SECRET_FILE, 12, null)).build()).classification());
+        assertEquals(UNCERTAIN, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().places(place(SECRET_FILE, 12, null)).build(), ELSEWHERE).classification());
     }
 
     @Test
@@ -324,7 +316,8 @@ class SecretTriagePolicyTest {
 
         for (SecretEvidence facts : List.of(noPlaces, noFile)) {
             assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
-                    .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, SECRET_FILE + ":12"), true, facts)
+                    .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, facts,
+                            List.of(new Citation(SECRET_FILE, 12, 12)))
                     .classification());
         }
     }
@@ -332,9 +325,8 @@ class SecretTriagePolicyTest {
     @ParameterizedTest
     @EnumSource(value = PathClass.class, names = {"CI", "CONFIG", "CODE"})
     void mockReportedOutsideTestsIsUncertain(PathClass pathClass) {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, OTHER_LINE),
-                true, evidence().places(place(SECRET_FILE, 12, PathClass.TEST), place("app.yml", 4, pathClass))
-                        .build());
+        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().places(place(SECRET_FILE, 12, PathClass.TEST), place("app.yml", 4, pathClass))
+                        .build(), ELSEWHERE);
 
         assertEquals(UNCERTAIN, assessment.classification());
         assertEquals("Because. " + OUTSIDE_SENTENCE, assessment.reasoning());
@@ -343,16 +335,14 @@ class SecretTriagePolicyTest {
     @ParameterizedTest
     @EnumSource(value = PathClass.class, names = {"FIXTURE", "MOCK", "TEST", "EXAMPLE", "DOCS"})
     void mockReportedOnlyInTestsExamplesAndDocsStaysAMock(PathClass pathClass) {
-        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, OTHER_LINE), true,
-                        evidence().places(place(SECRET_FILE, 12, pathClass)).build())
+        assertEquals(MOCK_OR_PLACEHOLDER, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+                        evidence().places(place(SECRET_FILE, 12, pathClass)).build(), ELSEWHERE)
                 .classification());
     }
 
     @Test
     void mockWithAnOccurrenceElsewhereInTheCheckoutIsUncertain() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, OTHER_LINE),
-                true, evidence().occurrencesElsewhere(1).build());
+        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().occurrencesElsewhere(1).build(), ELSEWHERE);
 
         assertEquals(UNCERTAIN, assessment.classification());
         assertEquals("Because. " + OUTSIDE_SENTENCE, assessment.reasoning());
@@ -362,7 +352,7 @@ class SecretTriagePolicyTest {
 
     @Test
     void mockSupportedOnlyByItsPathIsATestCredential() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+        SecretAssessment assessment = conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
                 evidence().build());
 
         assertEquals(new SecretAssessment(TEST_CREDENTIAL, 0.95, "Because. " + PATH_SENTENCE, "Rotate it."),
@@ -371,182 +361,87 @@ class SecretTriagePolicyTest {
 
     @Test
     void valueThatLooksLikeAPlaceholderStaysAMock() {
-        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().placeholder().build())
+        assertEquals(MOCK_OR_PLACEHOLDER, conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().placeholder().build())
                 .classification());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-            OTHER_LINE,
-            "  `src/test/java/FakeServer.java:3` starts a stub",
-            "\"src/test/java/FakeServer.java:3\"",
-            "'./src/test/java/FakeServer.java:3'"})
-    void citingAnotherPlaceKeepsTheMock(String citation) {
-        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true, evidence().build())
-                .classification());
+    @Test
+    void citingOnlyTheSecretsOwnLineIsNotEnough() {
+        SecretEvidence facts = evidence().places(place("./" + SECRET_FILE, 12, PathClass.TEST)).build();
+
+        for (Citation own : List.of(new Citation(SECRET_FILE, 12, 12), new Citation(SECRET_FILE, 10, 14))) {
+            assertEquals(TEST_CREDENTIAL, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, facts, own)
+                    .classification());
+        }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "src/test/java/AppTest.java:12 assigns it",
-            "`./src/test/java/AppTest.java:12`",
-            "src/test/java/AppTest.java:012"})
-    void citingOnlyTheSecretsOwnLineIsNotEnough(String citation) {
-        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true,
-                        evidence().places(place("./" + SECRET_FILE, 12, PathClass.TEST)).build())
-                .classification());
+    @Test
+    void placeWrittenWithBackSlashesIsStillTheSecretsOwn() {
+        SecretEvidence facts = evidence()
+                .places(place(".\\src\\test\\java\\AppTest.java", 12, PathClass.TEST)).build();
+
+        assertEquals(TEST_CREDENTIAL, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, facts,
+                new Citation(SECRET_FILE, 12, 12)).classification());
     }
 
     @Test
     void citingAnotherLineOfTheSameFileIsEnough() {
-        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, SECRET_FILE + ":13 mocks the client"), true,
-                        evidence().build())
-                .classification());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "the file is a test",
-            "see src/test/java/FakeServer.java:3",
-            "src/test/java/FakeServer.java",
-            "src/test/java/FakeServer.java:first",
-            "src/test/java/FakeServer.java:99999999999999999999",
-            "Note: 3 tests use it"})
-    void textThatPointsAtNoLineIsNotEnough(String citation) {
-        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true, evidence().build())
-                .classification());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "AppTest.java:12",
-            "/tmp/checkout/src/test/java/AppTest.java:12",
-            "/src/test/java/AppTest.java:12",
-            "**src/test/java/AppTest.java:12**",
-            "``src/test/java/AppTest.java:12``",
-            "[src/test/java/AppTest.java:12]",
-            "(src/test/java/AppTest.java:12)",
-            "- src/test/java/AppTest.java:12",
-            "././src/test/java/AppTest.java:12",
-            ".//src/test/java/AppTest.java:12",
-            "src//test/java/AppTest.java:12",
-            "\u200Bsrc/test/java/AppTest.java:12",
-            "\u00A0src/test/java/AppTest.java:12",
-            "`src/test/java/AppTest.java`:12",
-            "**AppTest.java**:12",
-            "src/test/java/AppTest.java\u200B:12",
-            "src/test/java/AppTest.java:10-14",
-            "src/test/java/AppTest.java:12-12",
-            "src/test/java/AppTest.java:10\u201014",
-            "src/test/java/AppTest.java:10\u201114",
-            "src/test/java/AppTest.java:10\u201214",
-            "src/test/java/AppTest.java:10\u201314",
-            "src/test/java/AppTest.java:10\u201414",
-            "src/test/java/AppTest.java:10\u221214",
-            "src/test/java/AppTest.java:10 \u2013 14",
-            "src/test/java/AppTest.java:10 - 14",
-            "src/test/java/AppTest.java:10..14",
-            "src/test/java/AppTest.java:10 to 14",
-            "src\\test\\java\\AppTest.java:12",
-            "src/test/java/AppTest.java:12:5",
-            "src/test/java/AppTest.java:10, 12",
-            "src/test/java/AppTest.java:10; 12",
-            "src/test/java/AppTest.java:10 and 14",
-            "src/test/java/AppTest.java:10-L14",
-            "src/test/java/AppTest.java:L10-L14",
-            "src/test/java/AppTest.java:10#L14",
-            "src/test/java/AppTest.java:10:1-14:2",
-            "src/test/java/AppTest.java:14-10",
-            "src/test/java/AppTest.java:20:5"})
-    void ownLineInAnotherSpellingIsNotEnough(String citation) {
-        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true, evidence().build())
-                .classification());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "src/test/java/AppTest.java:0",
-            "localhost:8080",
-            "10:45 build",
-            "sha256:9f86d0",
-            "password:123456",
-            "src/test/java/:3",
-            "src/test/java/FakeServer.java:3-99999999999999999999"})
-    void textThatIsNotAFileLineIsNotACitation(String citation) {
-        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true, evidence().build())
-                .classification());
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "src/test/java/AppTest.java:20-30",
-            "src/test/java/AppTest.java:13",
-            "src/test/java/AppTest.java:30, 40"})
-    void linesAwayFromTheSecretAreAnotherPlace(String citation) {
-        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, citation), true, evidence().build())
-                .classification());
+        for (Citation other : List.of(new Citation(SECRET_FILE, 13, 13), new Citation(SECRET_FILE, 20, 30))) {
+            assertEquals(MOCK_OR_PLACEHOLDER, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+                    evidence().build(), other).classification());
+        }
     }
 
     @Test
-    void rangeThatDoesNotCoverTheSecretsLineIsEnough() {
-        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy
-                .conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95, "src/test/java/AppTest.java:20-30"), true,
-                        evidence().build())
-                .classification());
+    void citingAnotherFileIsEnough() {
+        assertEquals(MOCK_OR_PLACEHOLDER, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+                evidence().build(), new Citation(OTHER_FILE, 12, 12)).classification());
     }
 
     @Test
-    void citationOfReadsPathAndLines() {
-        assertEquals(Optional.of(new Citation("src/test/java/AppTest.java", 12, 12)),
-                SecretTriagePolicy.citationOf("  `./src/test//java/AppTest.java:12` assigns it"));
-        assertEquals(Optional.of(new Citation("AppTest.java", 10, 14)),
-                SecretTriagePolicy.citationOf("**AppTest.java**:10-14"));
-        assertEquals(Optional.of(new Citation("src/test/java/AppTest.java", 10, 14)),
-                SecretTriagePolicy.citationOf("src\\test\\java\\AppTest.java:10\u201314"));
-        assertEquals(Optional.of(new Citation("a/b.java", 10, 14)),
-                SecretTriagePolicy.citationOf("a/b.java:10, 14 \u2014 note"));
-        assertEquals(Optional.of(new Citation("a/b.java", 7, 7)),
-                SecretTriagePolicy.citationOf("a/b.java:7 retries 3 times"));
-        assertEquals(Optional.of(new Citation("a/b.java", 7, 7)),
-                SecretTriagePolicy.citationOf("a/b.java:7 today, 3 times"));
-        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf("a/b.java:7, 0"));
-        assertEquals(Optional.of(new Citation("a/b.java", 1, 2)),
-                SecretTriagePolicy.citationOf("a/b.java:1" + " to 2 and 1".repeat(20_000)));
-        assertEquals(Optional.of(new Citation("ci/Dockerfile", 3, 3)),
-                SecretTriagePolicy.citationOf("ci/Dockerfile:3"));
-        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf("Dockerfile:3"));
-        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf("see AppTest.java:12"));
-        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf(""));
-        assertEquals(Optional.empty(), SecretTriagePolicy.citationOf(null));
+    void noCitationsMeansOnlyThePathSuggestsAMock() {
+        for (List<Citation> citations : Arrays.asList(List.<Citation>of(), null,
+                Arrays.asList((Citation) null))) {
+            assertEquals(TEST_CREDENTIAL, SecretTriagePolicy.conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+                    evidence().build(), citations).classification());
+        }
+    }
+
+    @Test
+    void theModelsEvidenceTextIsNotReadByAnyRule() {
+        Verdict verdict = new Verdict("MOCK_OR_PLACEHOLDER", 0.95, List.of(OTHER_FILE + ":3"), "Because.", null);
+
+        assertEquals(TEST_CREDENTIAL, conclude(verdict, true, evidence().build()).classification());
+    }
+
+    @Test
+    void rangeThatCoversAnyOfTheSecretsLinesInThatFileIsItsOwn() {
+        SecretEvidence facts = evidence()
+                .places(place(SECRET_FILE, 12, PathClass.TEST), place(SECRET_FILE, 30, PathClass.TEST)).build();
+
+        assertEquals(TEST_CREDENTIAL, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, facts,
+                new Citation(SECRET_FILE, 25, 35)).classification());
+        assertEquals(MOCK_OR_PLACEHOLDER, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, facts,
+                new Citation(SECRET_FILE, 13, 29)).classification());
     }
 
     // Reading the verdict
 
     @Test
     void classificationIsReadCaseInsensitively() {
-        assertEquals(TEST_CREDENTIAL, SecretTriagePolicy
-                .conclude(verdict(" test_credential ", 0.8), true, evidence().build()).classification());
+        assertEquals(TEST_CREDENTIAL, conclude(verdict(" test_credential ", 0.8), true, evidence().build()).classification());
     }
 
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", "   ", "PROBABLY_FINE"})
     void unknownClassificationIsUncertain(String classification) {
-        assertEquals(UNCERTAIN, SecretTriagePolicy
-                .conclude(verdict(classification, 0.95), true, evidence().build()).classification());
+        assertEquals(UNCERTAIN, conclude(verdict(classification, 0.95), true, evidence().build()).classification());
     }
 
     @Test
     void missingPartsOfAVerdictAreTolerated() {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(
+        SecretAssessment assessment = conclude(
                 new Verdict("MOCK_OR_PLACEHOLDER", 0.95, null, null, null), true, evidence().build());
 
         assertEquals(TEST_CREDENTIAL, assessment.classification());
@@ -554,25 +449,26 @@ class SecretTriagePolicyTest {
         assertNull(assessment.recommendation());
     }
 
-    @Test
-    void nullEvidenceEntriesAreSkipped() {
-        Verdict verdict = new Verdict("MOCK_OR_PLACEHOLDER", 0.95, Arrays.asList(null, OTHER_LINE),
-                "Because.", null);
-
-        assertEquals(MOCK_OR_PLACEHOLDER, SecretTriagePolicy.conclude(verdict, true, evidence().build())
-                .classification());
-    }
-
     private static void assertDismissalRefused(String classification) {
-        SecretAssessment assessment = SecretTriagePolicy.conclude(verdict(classification, 0.95), true,
+        SecretAssessment assessment = conclude(verdict(classification, 0.95), true,
                 evidence().unknownValue().build());
 
         assertEquals(UNCERTAIN, assessment.classification());
         assertEquals("Because. " + UNKNOWN_VALUE_SENTENCE, assessment.reasoning());
     }
 
-    private static Verdict verdict(String classification, double confidence, String... citations) {
-        return new Verdict(classification, confidence, List.of(citations), "Because.", "Rotate it.");
+    private static Verdict verdict(String classification, double confidence) {
+        return new Verdict(classification, confidence, List.of(), "Because.", "Rotate it.");
+    }
+
+    /** The verdict concluded with no cited place. */
+    private static SecretAssessment conclude(Verdict verdict, boolean peerAgreed, SecretEvidence evidence) {
+        return SecretTriagePolicy.conclude(verdict, peerAgreed, evidence, List.of());
+    }
+
+    private static SecretAssessment concludeCiting(Verdict verdict, boolean peerAgreed, SecretEvidence evidence,
+                                                   Citation... citations) {
+        return SecretTriagePolicy.conclude(verdict, peerAgreed, evidence, List.of(citations));
     }
 
     private static Place place(String file, int line, PathClass pathClass) {
