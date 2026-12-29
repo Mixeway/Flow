@@ -114,7 +114,8 @@ class SecretTriagePolicyTest {
 
     @Test
     void documentedExampleInLiveFormatStaysAMock() {
-        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().variant(Variant.LIVE).knownExample().build(), ELSEWHERE);
+        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+                evidence().variant(Variant.LIVE).knownExample().build(), ELSEWHERE);
 
         assertEquals(MOCK_OR_PLACEHOLDER, assessment.classification());
         assertEquals("Because.", assessment.reasoning());
@@ -164,7 +165,8 @@ class SecretTriagePolicyTest {
 
     @Test
     void confidenceAtTheThresholdIsEnough() {
-        assertEquals(TEST_CREDENTIAL, conclude(verdict("TEST_CREDENTIAL", SecretTriagePolicy.MIN_CONFIDENCE), true, evidence().build())
+        assertEquals(TEST_CREDENTIAL, conclude(
+                verdict("TEST_CREDENTIAL", SecretTriagePolicy.MIN_CONFIDENCE), true, evidence().build())
                 .classification());
     }
 
@@ -195,7 +197,8 @@ class SecretTriagePolicyTest {
 
     @Test
     void publicValueThatIsAnSshKeyIsPublicKeyMaterial() {
-        assertEquals(PUBLIC_KEY_MATERIAL, conclude(verdict("PUBLIC_VALUE", 0.95), true, evidence().sshPublicKey().build())
+        assertEquals(PUBLIC_KEY_MATERIAL, conclude(
+                verdict("PUBLIC_VALUE", 0.95), true, evidence().sshPublicKey().build())
                 .classification());
     }
 
@@ -229,7 +232,8 @@ class SecretTriagePolicyTest {
     @ValueSource(strings = {"PUBLIC_KEY_MATERIAL", "PUBLIC_IDENTIFIER"})
     void theModelsOwnPublicClassIsDecidedByTheFormat(String classification) {
         assertEquals(UNCERTAIN, conclude(verdict(classification, 0.95), true, evidence().build()).classification());
-        assertEquals(PUBLIC_IDENTIFIER, conclude(verdict(classification, 0.95), true, evidence().variant(Variant.PUBLIC).build())
+        assertEquals(PUBLIC_IDENTIFIER, conclude(
+                verdict(classification, 0.95), true, evidence().variant(Variant.PUBLIC).build())
                 .classification());
     }
 
@@ -287,7 +291,8 @@ class SecretTriagePolicyTest {
 
     @Test
     void testCredentialForAnUnknownValueIsKept() {
-        assertEquals(TEST_CREDENTIAL, conclude(verdict("TEST_CREDENTIAL", 0.95), true, evidence().unknownValue().build())
+        assertEquals(TEST_CREDENTIAL, conclude(
+                verdict("TEST_CREDENTIAL", 0.95), true, evidence().unknownValue().build())
                 .classification());
     }
 
@@ -301,12 +306,14 @@ class SecretTriagePolicyTest {
 
     @Test
     void lowConfidenceMockWithoutACitationIsUncertain() {
-        assertEquals(UNCERTAIN, conclude(verdict("MOCK_OR_PLACEHOLDER", 0.5), true, evidence().build()).classification());
+        assertEquals(UNCERTAIN, conclude(verdict("MOCK_OR_PLACEHOLDER", 0.5), true, evidence().build())
+                .classification());
     }
 
     @Test
     void placeWithoutAPathClassCountsAsOutsideTests() {
-        assertEquals(UNCERTAIN, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().places(place(SECRET_FILE, 12, null)).build(), ELSEWHERE).classification());
+        assertEquals(UNCERTAIN, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+                evidence().places(place(SECRET_FILE, 12, null)).build(), ELSEWHERE).classification());
     }
 
     @Test
@@ -325,7 +332,8 @@ class SecretTriagePolicyTest {
     @ParameterizedTest
     @EnumSource(value = PathClass.class, names = {"CI", "CONFIG", "CODE"})
     void mockReportedOutsideTestsIsUncertain(PathClass pathClass) {
-        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().places(place(SECRET_FILE, 12, PathClass.TEST), place("app.yml", 4, pathClass))
+        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, 
+                evidence().places(place(SECRET_FILE, 12, PathClass.TEST), place("app.yml", 4, pathClass))
                         .build(), ELSEWHERE);
 
         assertEquals(UNCERTAIN, assessment.classification());
@@ -342,7 +350,8 @@ class SecretTriagePolicyTest {
 
     @Test
     void mockWithAnOccurrenceElsewhereInTheCheckoutIsUncertain() {
-        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().occurrencesElsewhere(1).build(), ELSEWHERE);
+        SecretAssessment assessment = concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true,
+                evidence().occurrencesElsewhere(1).build(), ELSEWHERE);
 
         assertEquals(UNCERTAIN, assessment.classification());
         assertEquals("Because. " + OUTSIDE_SENTENCE, assessment.reasoning());
@@ -361,7 +370,8 @@ class SecretTriagePolicyTest {
 
     @Test
     void valueThatLooksLikeAPlaceholderStaysAMock() {
-        assertEquals(MOCK_OR_PLACEHOLDER, conclude(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().placeholder().build())
+        assertEquals(MOCK_OR_PLACEHOLDER, conclude(
+                verdict("MOCK_OR_PLACEHOLDER", 0.95), true, evidence().placeholder().build())
                 .classification());
     }
 
@@ -429,7 +439,8 @@ class SecretTriagePolicyTest {
 
     @Test
     void classificationIsReadCaseInsensitively() {
-        assertEquals(TEST_CREDENTIAL, conclude(verdict(" test_credential ", 0.8), true, evidence().build()).classification());
+        assertEquals(TEST_CREDENTIAL, conclude(verdict(" test_credential ", 0.8), true, evidence().build())
+                .classification());
     }
 
     @ParameterizedTest
