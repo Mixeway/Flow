@@ -208,6 +208,10 @@ class SecretFindingVerificationServiceTest {
             assertEquals(0.85, saved().confidence(), 1e-9, String.valueOf(confidence));
             assertEquals(SecretClassification.TEST_CREDENTIAL, saved().classification());
         }
+        for (Map.Entry<String, Double> confidence : Map.of("85%", 0.85, "1%", 0.01, "0.9%", 0.009, "100%", 1.0).entrySet()) {
+            assertEquals(confidence.getValue(), SecretTriageAnswer.of(verdict("TEST_CREDENTIAL", confidence.getKey()))
+                    .verdict().confidence(), 1e-9, confidence.getKey());
+        }
     }
 
     @Test

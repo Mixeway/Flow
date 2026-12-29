@@ -56,13 +56,15 @@ final class SecretTriageAnswer {
 
     /** From 0 to 1; percents are scaled. What is no number becomes 0, which no rule takes for certainty. */
     private double confidence() {
+        String text = text("confidence");
         double value;
         try {
-            value = Double.parseDouble(text("confidence").replace("%", "").replace(',', '.').strip());
+            value = Double.parseDouble(text.replace("%", "").replace(',', '.').strip());
         } catch (NumberFormatException e) {
             return 0.0;
         }
-        return value > 1.0 && value <= 100.0 ? value / 100.0 : value;
+        boolean percent = text.contains("%") || (value > 1.0 && value <= 100.0);
+        return percent ? value / 100.0 : value;
     }
 
     private List<String> evidence() {
