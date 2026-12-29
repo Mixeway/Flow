@@ -59,6 +59,18 @@ final class FindingFingerprint {
         return hash("secret", file, ruleId == null ? "" : ruleId, secret);
     }
 
+    /**
+     * Whether a decision recorded for a finding with the given fingerprint is about the same value as this one.
+     * Only secrets are told apart by value: two of them on one line are two findings, and suppressing one says
+     * nothing about the other. Without a fingerprint on either side there is nothing to tell them apart by.
+     */
+    static boolean isSameValue(Finding finding, String otherFingerprint) {
+        return finding.getSource() != Finding.Source.SECRETS
+                || finding.getFingerprint() == null
+                || otherFingerprint == null
+                || finding.getFingerprint().equals(otherFingerprint);
+    }
+
     /** The file part of a {@code file:line} location, or null when the location has another form. */
     static String fileOf(String location) {
         if (location == null) {

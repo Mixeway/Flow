@@ -266,7 +266,7 @@ public class CreateFindingService {
     }
 
     /** Suppressions in force in the repository: by vulnerability and location, and by vulnerability and fingerprint. */
-    private record RepoSuppressions(Map<String, SuppressedFindingProjection> byLocation,
+    private record RepoSuppressions(Map<String, List<SuppressedFindingProjection>> byLocation,
                                     Map<String, SuppressedFindingProjection> byFingerprint) {
     }
 
@@ -278,8 +278,10 @@ public class CreateFindingService {
         LocalDate today = LocalDate.now();
         for (SuppressedFindingProjection suppressed : findingRepository.findSuppressedInRepo(codeRepo)) {
             if (isInForce(suppressed.getSuppressedReason(), suppressed.getSuppressedUntil(), today)) {
-                suppressions.byLocation().merge(suppressed.getVulnerabilityId() + "|" + suppressed.getLocation(), suppressed,
-                        CreateFindingService::preferPersons);
+                // All of them: secrets on one line are told apart only once there is a finding to compare with.
+                suppressions.byLocation()
+                        .computeIfAbsent(suppressed.getVulnerabilityId() + "|" + suppressed.getLocation(), key -> new ArrayList<>())
+                        .add(suppressed);
                 if (suppressed.getFingerprint() != null) {
                     suppressions.byFingerprint().merge(suppressed.getVulnerabilityId() + "|" + suppressed.getFingerprint(), suppressed,
                             CreateFindingService::preferPersons);
@@ -315,7 +317,11 @@ public class CreateFindingService {
             return false;
         }
         SuppressedFindingProjection suppressed = repoSuppressions.byLocation()
-                .get(finding.getVulnerability().getId() + "|" + finding.getLocation());
+                .getOrDefault(finding.getVulnerability().getId() + "|" + finding.getLocation(), List.of())
+                .stream()
+                .filter(candidate -> FindingFingerprint.isSameValue(finding, candidate.getFingerprint()))
+                .reduce(CreateFindingService::preferPersons)
+                .orElse(null);
         if (suppressed == null) {
             return false;
         }

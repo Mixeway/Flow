@@ -48,6 +48,12 @@ public class UpdateFindingService {
     public void suppressFindingAcrossBranches(Finding finding, Long codeRepoId, String location, Long vulnId, String reason, LocalDate suppressedUntil) {
         Finding.SuppressedReason parsedReason = parseReason(reason);
 
+        // The bulk queries below go by location alone and would reach the other secrets on the line.
+        if (finding.getSource() == Finding.Source.SECRETS && finding.getFingerprint() != null) {
+            suppressValueAcrossBranches(finding, location, parsedReason, suppressedUntil);
+            return;
+        }
+
         // Capture findings with linked JIRA tickets BEFORE the bulk update so we can close
         // their tickets afterwards (the bulk JPQL update bypasses entity lifecycle hooks).
         List<Finding> findingsWithJiraTickets = findingRepository
@@ -82,6 +88,33 @@ public class UpdateFindingService {
                     f.getId(), f.getJiraTicketKey());
         }
     }
+
+    /**
+     * The repository-wide suppression of one secret value, row by row: open rows are suppressed, and rows the AI
+     * had suppressed are taken over by the person. A suppression a person made earlier stays as it is.
+     */
+    private void suppressValueAcrossBranches(Finding finding, String location,
+                                             Finding.SuppressedReason reason, LocalDate suppressedUntil) {
+        int affected = 0;
+        int takenOver = 0;
+        for (Finding row : findingRepository.findAllByCodeRepoAndVulnerabilityAndLocation(
+                finding.getCodeRepo(), finding.getVulnerability(), location)) {
+            if (!FindingFingerprint.isSameValue(finding, row.getFingerprint())) {
+                continue;
+            }
+            if (row.getStatus() != Finding.Status.SUPRESSED) {
+                suppressFinding(row, reason.name(), suppressedUntil);
+                affected++;
+            } else if (row.isSuppressedByAi()) {
+                row.suppress(reason.name(), suppressedUntil);
+                findingRepository.save(row);
+                takenOver++;
+            }
+        }
+        log.info("[UpdateFinding] Suppressed {} finding(s) and took over {} suppressed by AI across repository {} at {}",
+                affected, takenOver, finding.getCodeRepo().getName(), location);
+    }
+
     private Finding.SuppressedReason parseReason(String text) {
         if (text == null) throw new IllegalArgumentException("Suppressed reason is required");
         // normalize (e.g., "accepted", "ACCEPTED", "Accepted")
@@ -120,7 +153,8 @@ public class UpdateFindingService {
     /**
      * A person re-activates the finding together with the same vulnerability at the same location on the other
      * branches of the repository. A suppression applies to the whole repository, so one left behind on
-     * another branch would be inherited again by the next scan.
+     * another branch would be inherited again by the next scan. Another secret value on the same line is a
+     * different finding and keeps its suppression.
      */
     @Transactional
     public void reactivateAcrossBranches(Finding finding) {
@@ -131,7 +165,8 @@ public class UpdateFindingService {
         int reactivated = 0;
         for (Finding sibling : findingRepository.findAllByCodeRepoAndVulnerabilityAndLocation(
                 finding.getCodeRepo(), finding.getVulnerability(), finding.getLocation())) {
-            if (sibling.getId() != finding.getId() && sibling.getStatus() == Finding.Status.SUPRESSED) {
+            if (sibling.getId() != finding.getId() && sibling.getStatus() == Finding.Status.SUPRESSED
+                    && FindingFingerprint.isSameValue(finding, sibling.getFingerprint())) {
                 reactivate(sibling, true);
                 reactivated++;
             }
