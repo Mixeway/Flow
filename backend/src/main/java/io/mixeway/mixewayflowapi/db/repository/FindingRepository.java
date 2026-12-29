@@ -200,6 +200,20 @@ public interface FindingRepository extends JpaRepository<Finding, Long> {
 """)
     List<SuppressedFindingProjection> findSuppressedInRepo(@Param("codeRepo") CodeRepo codeRepo);
 
+    List<Finding> findByCodeRepoBranchAndSourceAndFingerprintIn(CodeRepoBranch codeRepoBranch, Finding.Source source,
+                                                               Collection<String> fingerprints);
+
+    /** Every secret finding of the repository that carries an AI assessment, on any branch. */
+    @Query("""
+    select f from Finding f
+     where f.codeRepo = :codeRepo
+       and f.source = io.mixeway.mixewayflowapi.db.entity.Finding.Source.SECRETS
+       and f.fingerprint is not null
+       and f.aiVerificationGrade <> io.mixeway.mixewayflowapi.db.entity.Finding.AiVerificationGrade.NOT_VERIFIED
+     order by f.id
+""")
+    List<Finding> findAssessedSecretsInRepo(@Param("codeRepo") CodeRepo codeRepo);
+
     /**
      * Suppressed findings of the same vulnerability with an identical explanation (for SAST and IaC
      * that is the flagged code), wherever in the repository they are.

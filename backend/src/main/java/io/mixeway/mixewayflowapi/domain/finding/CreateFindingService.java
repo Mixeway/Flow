@@ -32,11 +32,14 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -84,6 +87,7 @@ public class CreateFindingService {
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.groupingBy(identity -> identity, Collectors.counting()));
         ScanContext context = new ScanContext(repoInWhichFindingWasFound, repoSuppressions, scannedPerIdentity,
+                loadAssessedSecrets(source, repoInWhichFindingWasFound),
                 new AtomicInteger(), new AtomicInteger(), new ArrayList<>());
 
         // Update or create new findings; what is left of the branch's rows was not reported.
@@ -127,8 +131,9 @@ public class CreateFindingService {
 
     /** What handling one finding of a scan needs to know about the whole scan, and what it adds to it. */
     private record ScanContext(CodeRepo codeRepo, RepoSuppressions repoSuppressions,
-                               Map<String, Long> scannedPerIdentity, AtomicInteger inheritedSuppressions,
-                               AtomicInteger relocatedFindings, List<Finding> findingsForJira) {
+                               Map<String, Long> scannedPerIdentity, Map<String, List<Finding>> assessedSecrets,
+                               AtomicInteger inheritedSuppressions, AtomicInteger relocatedFindings,
+                               List<Finding> findingsForJira) {
     }
 
     /**
@@ -188,8 +193,12 @@ public class CreateFindingService {
     /** The scan reports a finding the branch already has a row for. */
     private void updateKnownFinding(Finding existingFinding, Finding newFinding, ScanContext context) {
         existingFinding.identifyBy(newFinding.getFingerprint());
-        // Before inheriting: a verdict this scan brought decides what may be inherited.
-        existingFinding.copyAiVerificationFrom(newFinding);
+        // Before inheriting: the verdict the row has after this scan decides what may be inherited.
+        if (newFinding.getSource() == Finding.Source.SECRETS) {
+            reconcileSecretAssessment(existingFinding, context);
+        } else {
+            existingFinding.copyAiVerificationFrom(newFinding);
+        }
         if (existingFinding.getStatus() != Finding.Status.SUPRESSED) {
             existingFinding.updateStatus(Finding.Status.EXISTING, null);
             // The finding was already known on this branch when the same one got suppressed on another.
@@ -198,7 +207,7 @@ public class CreateFindingService {
                 jiraTicketLifecycleService.onFindingSuppressed(existingFinding);
             }
         }
-        applyAiFalsePositive(existingFinding);
+        applyAssessmentEffects(existingFinding);
         existingFinding.noteFindingDetected();  // Ensure updatedDate is always updated
         findingRepository.saveAndFlush(existingFinding);
         // Include existing findings without a JIRA ticket (e.g. JIRA integration enabled after scans started)
@@ -212,16 +221,72 @@ public class CreateFindingService {
     private void saveNewFinding(Finding newFinding, ScanContext context) {
         // Auto-suppress across branches: if (repo, vuln, location) is already SUPRESSED in any branch, inherit that state
         newFinding.updateStatus(Finding.Status.NEW, null);
+        if (newFinding.getSource() == Finding.Source.SECRETS) {
+            reconcileSecretAssessment(newFinding, context);
+        }
         if (inheritSuppressionAtSameLocation(newFinding, context.repoSuppressions())
                 || inheritSuppressionOfMovedCode(newFinding, context.codeRepo(), context.repoSuppressions(), context.scannedPerIdentity())) {
             context.inheritedSuppressions().incrementAndGet();
         }
-        applyAiFalsePositive(newFinding);
+        applyAssessmentEffects(newFinding);
         Finding savedFinding = findingRepository.saveAndFlush(newFinding);
         checkSuppressRuleService.validate(savedFinding);
         if (savedFinding.getStatus() == Finding.Status.NEW) {
             context.findingsForJira().add(savedFinding);
         }
+    }
+
+    /** The assessed secrets of the repository by vulnerability and value; empty for every other source. */
+    private Map<String, List<Finding>> loadAssessedSecrets(Finding.Source source, CodeRepo codeRepo) {
+        if (source != Finding.Source.SECRETS || codeRepo == null) {
+            return Map.of();
+        }
+        return findingRepository.findAssessedSecretsInRepo(codeRepo).stream()
+                .filter(finding -> identityKey(finding) != null)
+                .collect(Collectors.groupingBy(this::identityKey));
+    }
+
+    /**
+     * An assessment belongs to the secret's value. A row on another branch follows the default branch's
+     * assessment of its value, a person's override included; otherwise a row not yet assessed takes the
+     * assessment its value already has on its own branch.
+     */
+    private void reconcileSecretAssessment(Finding row, ScanContext context) {
+        String identity = identityKey(row);
+        if (identity == null) {
+            return;
+        }
+        List<Finding> assessed = context.assessedSecrets().getOrDefault(identity, List.of());
+        if (assessed.isEmpty()) {
+            return;
+        }
+        CodeRepoBranch defaultBranch = context.codeRepo().getDefaultBranch();
+        Finding origin = isSameBranch(row.getCodeRepoBranch(), defaultBranch)
+                ? null
+                : bestAssessedOn(assessed, defaultBranch);
+        if (origin == null && row.getAiVerificationGrade() == Finding.AiVerificationGrade.NOT_VERIFIED) {
+            origin = bestAssessedOn(assessed, row.getCodeRepoBranch());
+        }
+        if (origin == null) {
+            return;
+        }
+        row.copyAiVerificationFrom(origin);
+        if (origin.isAiOverriddenByUser()) {
+            row.overrideAi();
+        }
+    }
+
+    /** The row speaking for a value on a branch: one still reported before a removed one, then the latest updated. */
+    private static Finding bestAssessedOn(List<Finding> assessed, CodeRepoBranch branch) {
+        return assessed.stream()
+                .filter(finding -> isSameBranch(finding.getCodeRepoBranch(), branch))
+                .max(Comparator.<Finding, Boolean>comparing(finding -> finding.getStatus() != Finding.Status.REMOVED)
+                        .thenComparing(Finding::getUpdatedDate, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElse(null);
+    }
+
+    private static boolean isSameBranch(CodeRepoBranch first, CodeRepoBranch second) {
+        return first != null && second != null && Objects.equals(first.getId(), second.getId());
     }
 
     /**
@@ -409,6 +474,97 @@ public class CreateFindingService {
             log.debug("[Finding Service] Intermediate AI save: {} finding(s) at {} source={} grade={} confidence={}",
                     findings.size(), location, source, grade, confidence);
         }
+    }
+
+    /** What identifies the rows of a scanned secret when its assessment is saved. */
+    public record SecretRow(Long vulnerabilityId, String fingerprint, String location) {
+        public static SecretRow of(Finding scanned) {
+            return new SecretRow(scanned.getVulnerability() == null ? null : scanned.getVulnerability().getId(),
+                    scanned.getFingerprint(), scanned.getLocation());
+        }
+    }
+
+    /**
+     * Records the assessment on the branch's rows of the assessed secrets and applies what it means for them.
+     * It never creates a finding, and leaves removed ones alone.
+     *
+     * @return the number of rows updated
+     */
+    @Transactional
+    public int saveSecretAssessment(CodeRepoBranch branch, List<SecretRow> rows, SecretAssessment assessment) {
+        Set<Finding> findings = findRowsOfSecrets(branch, rows);
+        SecretClassification classification = assessment.classification();
+        for (Finding finding : findings) {
+            finding.setAiAssessment(classification.grade(), assessment.confidence(), assessment.reasoning(),
+                    assessment.recommendation(), classification.name());
+            applySecretAssessmentEffects(finding);
+            findingRepository.save(finding);
+        }
+        log.debug("[Finding Service] AI assessment {} saved on {} secret finding(s)", classification, findings.size());
+        return findings.size();
+    }
+
+    /** By value where it is known, by place otherwise; always of the same vulnerability. */
+    private Set<Finding> findRowsOfSecrets(CodeRepoBranch branch, List<SecretRow> rows) {
+        Set<Finding> findings = new LinkedHashSet<>();
+        List<SecretRow> byValue = rows.stream().filter(row -> row.fingerprint() != null).toList();
+        if (!byValue.isEmpty()) {
+            Set<String> fingerprints = byValue.stream().map(SecretRow::fingerprint).collect(Collectors.toSet());
+            findingRepository.findByCodeRepoBranchAndSourceAndFingerprintIn(branch, Finding.Source.SECRETS, fingerprints)
+                    .stream()
+                    .filter(finding -> byValue.stream().anyMatch(row -> isOfVulnerability(finding, row.vulnerabilityId())
+                            && row.fingerprint().equals(finding.getFingerprint())))
+                    .forEach(findings::add);
+        }
+        for (SecretRow row : rows) {
+            if (row.fingerprint() == null) {
+                findingRepository.findByBranchAndLocationAndSourceExcludingStatus(
+                                branch, row.location(), Finding.Source.SECRETS, Finding.Status.REMOVED)
+                        .stream()
+                        .filter(finding -> isOfVulnerability(finding, row.vulnerabilityId()))
+                        .forEach(findings::add);
+            }
+        }
+        findings.removeIf(finding -> finding.getStatus() == Finding.Status.REMOVED);
+        return findings;
+    }
+
+    private static boolean isOfVulnerability(Finding finding, Long vulnerabilityId) {
+        return finding.getVulnerability() != null
+                && Objects.equals(finding.getVulnerability().getId(), vulnerabilityId);
+    }
+
+    /** A secret's assessment also sets the severity; every other finding is only suppressed or reopened. */
+    private void applyAssessmentEffects(Finding finding) {
+        if (finding.getSource() == Finding.Source.SECRETS) {
+            applySecretAssessmentEffects(finding);
+        } else {
+            applyAiFalsePositive(finding);
+        }
+    }
+
+    /**
+     * Acts on the class of a secret's assessment, to be called whenever one is recorded or copied: holds the
+     * severity the class stands for, then suppresses or reopens. A finding a person re-activated against the
+     * AI keeps the scanner's severity.
+     */
+    private void applySecretAssessmentEffects(Finding finding) {
+        SecretClassification classification = SecretClassification.ofStored(finding.getAiClassification());
+        if (classification == null) {
+            return;
+        }
+        Finding.Severity previous = finding.getSeverity();
+        Finding.Severity target = finding.isAiOverriddenByUser() || classification.severity() == null
+                ? finding.getScannerSeverity()
+                : classification.severity();
+        if (finding.adjustSeverity(target)) {
+            String message = finding.getSeverity() == finding.getScannerSeverity()
+                    ? "AI assessment changed — severity restored to " + finding.getSeverity()
+                    : "AI assessment: " + classification.label() + " — severity changed from " + previous
+                            + " to " + finding.getSeverity();
+            finding.addComment(new Comment(message, finding));
+        }
+        applyAiFalsePositive(finding);
     }
 
     /**
