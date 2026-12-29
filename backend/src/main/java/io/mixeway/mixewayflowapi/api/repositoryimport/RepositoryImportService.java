@@ -26,11 +26,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Behind the add-repositories wizard: finds the repositories a token can read on a provider, and adds the chosen ones
@@ -47,7 +49,9 @@ public class RepositoryImportService {
     /** The most repositories one import request adds; the wizard sends them in small batches to show progress. */
     static final int MAX_PER_IMPORT = 25;
     private static final Duration LIST_TIMEOUT = Duration.ofSeconds(45);
+    private static final Duration LOOKUP_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration CREATE_TIMEOUT = Duration.ofSeconds(90);
+    private static final Comparator<RemoteRepository> BY_PATH = Comparator.comparing(RemoteRepository::path, String.CASE_INSENSITIVE_ORDER);
 
     private final GitLabApiClientService gitLabApiClientService;
     private final GitHubApiClientService gitHubApiClientService;
@@ -78,13 +82,12 @@ public class RepositoryImportService {
         }
         String pastedPath = repositoryPath(uri, provider);
 
+        Set<String> added = addedUrls(instanceUrl);
         List<RemoteRepository> listed;
         try {
-            Set<String> added = addedUrls(instanceUrl);
             listed = list(provider, instanceUrl, source.token())
                     .take(MAX_LISTED + 1L)
-                    .map(repo -> new RemoteRepository(repo.remoteId(), repo.path(), repo.webUrl(), repo.defaultBranch(),
-                            repo.archived(), added.contains(normalize(repo.webUrl()))))
+                    .map(repo -> remote(repo, added))
                     .collectList()
                     .block(LIST_TIMEOUT);
         } catch (RuntimeException e) {
@@ -95,9 +98,7 @@ public class RepositoryImportService {
         }
         listed = listed == null ? List.of() : listed;
         boolean truncated = listed.size() > MAX_LISTED;
-        List<RemoteRepository> repositories = listed.stream().limit(MAX_LISTED)
-                .sorted(Comparator.comparing(RemoteRepository::path, String.CASE_INSENSITIVE_ORDER))
-                .toList();
+        List<RemoteRepository> repositories = listed.stream().limit(MAX_LISTED).sorted(BY_PATH).toList();
 
         Long pasted = null;
         if (pastedPath != null) {
@@ -107,7 +108,32 @@ public class RepositoryImportService {
                     .map(RemoteRepository::remoteId)
                     .findFirst().orElse(null);
             if (pasted == null) {
-                return new DiscoverResponse(DiscoverStatus.REPOSITORY_NOT_FOUND, provider, instanceUrl, null, repositories, truncated);
+                DiscoverResponse notFound = new DiscoverResponse(DiscoverStatus.REPOSITORY_NOT_FOUND, provider, instanceUrl, null, repositories, truncated);
+                if (!namesRepository(pastedPath)) {
+                    return notFound;
+                }
+                // The list is not the last word: it holds the repositories the token's user belongs to, and no more
+                // than MAX_LISTED of them. Whether the token reads this one, the provider says when asked for it.
+                RemoteRepository found;
+                try {
+                    found = lookUp(provider, instanceUrl, pastedPath, source.token())
+                            .filter(repo -> repo.path() != null)
+                            .map(repo -> remote(repo, added))
+                            .block(LOOKUP_TIMEOUT);
+                } catch (RuntimeException e) {
+                    log.info("[RepositoryImport] Asking {} at {} for one repository for {} failed: {}", provider, instanceUrl,
+                            principal.getName(), e.getMessage());
+                    return classify(e) == Failure.TOKEN ? notFound : DiscoverResponse.failed(DiscoverStatus.UNREACHABLE, provider, instanceUrl);
+                }
+                if (found == null) {
+                    return DiscoverResponse.failed(DiscoverStatus.UNREACHABLE, provider, instanceUrl);
+                }
+                long foundId = found.remoteId();
+                // A renamed repository answers at its old address too, and the list has it under the new one.
+                if (repositories.stream().noneMatch(repo -> repo.remoteId() == foundId)) {
+                    repositories = Stream.concat(repositories.stream(), Stream.of(found)).sorted(BY_PATH).toList();
+                }
+                pasted = foundId;
             }
         }
         return new DiscoverResponse(DiscoverStatus.OK, provider, instanceUrl, pasted, repositories, truncated);
@@ -204,6 +230,28 @@ public class RepositoryImportService {
             case BITBUCKET -> bitbucketApiClientService.fetchAllRepositories(instanceUrl, token)
                     .map(p -> new Listed(p.getId(), p.getPathWithNamespace(), p.getWebUrl(), p.getDefaultBranch(), p.isArchived()));
         };
+    }
+
+    /**
+     * One repository by its path. The lists above hold the repositories the token's user belongs to; one the token
+     * reads without that, such as a public repository of another owner, is found only by asking for it.
+     */
+    private Mono<Listed> lookUp(CodeRepo.RepoType provider, String instanceUrl, String path, String token) {
+        return switch (provider) {
+            case GITLAB -> gitLabApiClientService.getProjectInfoByPath(path, instanceUrl, token)
+                    .map(p -> new Listed(p.getId(), p.getPathWithNamespace(), p.getWebUrl(), p.getDefaultBranch(), p.isArchived()));
+            case GITHUB -> gitHubApiClientService.getProjectInfo(path, instanceUrl, token)
+                    .map(p -> new Listed(p.getId(), p.getPathWithNamespace(), p.getWebUrl(), p.getDefaultBranch(), p.isArchived()));
+            case GITEA -> giteaApiClientService.getProjectInfo(path, instanceUrl, token)
+                    .map(p -> new Listed(p.getId(), p.getPathWithNamespace(), p.getWebUrl(), p.getDefaultBranch(), p.isArchived()));
+            case BITBUCKET -> bitbucketApiClientService.getProjectInfo(path, instanceUrl, token)
+                    .map(p -> new Listed(p.getId(), p.getPathWithNamespace(), p.getWebUrl(), p.getDefaultBranch(), p.isArchived()));
+        };
+    }
+
+    private static RemoteRepository remote(Listed repo, Set<String> added) {
+        return new RemoteRepository(repo.remoteId(), repo.path(), repo.webUrl(), repo.defaultBranch(), repo.archived(),
+                added.contains(normalize(repo.webUrl())));
     }
 
     /** Normalised web URLs of the repositories already added from this instance. */
@@ -319,6 +367,16 @@ public class RepositoryImportService {
             return null;
         }
         return segments.length >= 2 ? segments[0] + "/" + segments[1] : null;
+    }
+
+    /**
+     * Whether a path is made of names the providers give to owners, groups and repositories: letters, digits, dots,
+     * dashes, underscores and the tilde of a personal Bitbucket project. Anything else names no repository, and is
+     * kept out of the request to the provider and out of the log.
+     */
+    static boolean namesRepository(String path) {
+        return Arrays.stream(path.split("/", -1))
+                .allMatch(name -> name.matches("[A-Za-z0-9._~-]+") && !name.matches("\\.+"));
     }
 
     /** A repository URL compared without case, a trailing slash or .git. */
