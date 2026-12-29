@@ -31,12 +31,14 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 @Service
@@ -58,7 +60,13 @@ public class CreateFindingService {
 
     @Transactional
     public void saveFindings(List<Finding> newFindings, CodeRepoBranch repoWhereFindingWasFound, CodeRepo repoInWhichFindingWasFound, Finding.Source source, CloudSubscription cloudSubscription) {
-        newFindings = mergeFindings(newFindings);
+        // Before merging: secrets are told apart by their fingerprint.
+        for (Finding newFinding : newFindings) {
+            if (newFinding.getFingerprint() == null) {
+                newFinding.identifyBy(FindingFingerprint.of(newFinding));
+            }
+        }
+        newFindings = mergeFindings(newFindings, source);
         List<Finding> existingFindings;
 
         // Handle different types of findings based on source
@@ -67,16 +75,6 @@ public class CreateFindingService {
         } else {
             existingFindings = findingRepository.findBySourceAndCodeRepoBranchAndCodeRepo(source, repoWhereFindingWasFound, repoInWhichFindingWasFound);
         }
-        for (Finding newFinding : newFindings) {
-            if (newFinding.getFingerprint() == null) {
-                newFinding.identifyBy(FindingFingerprint.of(newFinding));
-            }
-        }
-        // Create a map for quick lookup of existing findings by key (vulnerability, severity, location)
-        var existingFindingsMap = existingFindings.stream()
-                .collect(Collectors.toMap(this::findingKey, finding -> finding));
-        // Edits elsewhere in a file move a finding to another line; it is still the same finding.
-        Map<Finding, Finding> movedFindings = findMovedFindings(newFindings, existingFindingsMap);
 
         // A suppression is a decision about a vulnerability at a location in the repository, not about
         // one branch: whatever was reviewed on a feature branch has to stay suppressed after the merge.
@@ -85,54 +83,14 @@ public class CreateFindingService {
                 .map(this::identityKey)
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.groupingBy(identity -> identity, Collectors.counting()));
-        int inheritedSuppressions = 0;
-        int relocatedFindings = 0;
+        ScanContext context = new ScanContext(repoInWhichFindingWasFound, repoSuppressions, scannedPerIdentity,
+                new AtomicInteger(), new AtomicInteger(), new ArrayList<>());
 
-        // Update or create new findings
-        List<Finding> findingsForJira = new ArrayList<>();
-        for (Finding newFinding : newFindings) {
-            Finding existingFinding = existingFindingsMap.remove(findingKey(newFinding));
-            if (existingFinding == null && movedFindings.containsKey(newFinding)) {
-                existingFinding = movedFindings.get(newFinding);
-                existingFindingsMap.remove(findingKey(existingFinding));
-                existingFinding.relocate(newFinding.getLocation(), newFinding.getExplanation());
-                relocatedFindings++;
-            }
-            if (existingFinding != null) {
-                existingFinding.identifyBy(newFinding.getFingerprint());
-                // Before inheriting: a verdict this scan brought decides what may be inherited.
-                existingFinding.copyAiVerificationFrom(newFinding);
-                if (existingFinding.getStatus() != Finding.Status.SUPRESSED) {
-                    existingFinding.updateStatus(Finding.Status.EXISTING, null);
-                    // The finding was already known on this branch when the same one got suppressed on another.
-                    if (inheritSuppressionAtSameLocation(existingFinding, repoSuppressions)) {
-                        inheritedSuppressions++;
-                        jiraTicketLifecycleService.onFindingSuppressed(existingFinding);
-                    }
-                }
-                applyAiFalsePositive(existingFinding);
-                existingFinding.noteFindingDetected();  // Ensure updatedDate is always updated
-                findingRepository.saveAndFlush(existingFinding);
-                // Include existing findings without a JIRA ticket (e.g. JIRA integration enabled after scans started)
-                if (existingFinding.getStatus() == Finding.Status.EXISTING
-                        && (existingFinding.getJiraTicketKey() == null || existingFinding.getJiraTicketKey().isBlank())) {
-                    findingsForJira.add(existingFinding);
-                }
-            } else {
-                // Auto-suppress across branches: if (repo, vuln, location) is already SUPRESSED in any branch, inherit that state
-                newFinding.updateStatus(Finding.Status.NEW, null);
-                if (inheritSuppressionAtSameLocation(newFinding, repoSuppressions)
-                        || inheritSuppressionOfMovedCode(newFinding, repoInWhichFindingWasFound, repoSuppressions, scannedPerIdentity)) {
-                    inheritedSuppressions++;
-                }
-                applyAiFalsePositive(newFinding);
-                Finding savedFinding = findingRepository.saveAndFlush(newFinding);
-                checkSuppressRuleService.validate(savedFinding);
-                if (savedFinding.getStatus() == Finding.Status.NEW) {
-                    findingsForJira.add(savedFinding);
-                }
-            }
-        }
+        // Update or create new findings; what is left of the branch's rows was not reported.
+        Collection<Finding> unreportedRows = source == Finding.Source.SECRETS
+                ? saveSecrets(newFindings, existingFindings, context)
+                : saveByLocation(newFindings, existingFindings, context);
+        List<Finding> findingsForJira = context.findingsForJira();
 
         // Publish event for auto JIRA ticket creation (processed after transaction commits)
         // Includes both NEW findings and EXISTING findings without a JIRA ticket
@@ -144,7 +102,7 @@ public class CreateFindingService {
         }
 
         // Mark remaining existing findings as REMOVED
-        for (Finding remainingFinding : existingFindingsMap.values()) {
+        for (Finding remainingFinding : unreportedRows) {
             if (remainingFinding.getStatus() != Finding.Status.SUPRESSED) {
                 remainingFinding.updateStatus(Finding.Status.REMOVED, null);
                 findingRepository.saveAndFlush(remainingFinding);
@@ -153,18 +111,117 @@ public class CreateFindingService {
         }
         if (repoInWhichFindingWasFound != null) {
             log.info("[Finding Service] Saved {} findings for {}. Source: {}", newFindings.size(), repoInWhichFindingWasFound.getName(), source.toString());
-            if (relocatedFindings > 0) {
+            if (context.relocatedFindings().get() > 0) {
                 log.info("[Finding Service] {} finding(s) in {} recognised at a new line of the same file. Source: {}",
-                        relocatedFindings, repoInWhichFindingWasFound.getName(), source);
+                        context.relocatedFindings().get(), repoInWhichFindingWasFound.getName(), source);
             }
-            if (inheritedSuppressions > 0) {
+            if (context.inheritedSuppressions().get() > 0) {
                 log.info("[Finding Service] {} finding(s) in {} inherited a suppression made on another branch. Source: {}",
-                        inheritedSuppressions, repoInWhichFindingWasFound.getName(), source);
+                        context.inheritedSuppressions().get(), repoInWhichFindingWasFound.getName(), source);
             }
         } else {
             log.info("[Finding Service] Saved {} findings. Source: {}", newFindings.size(), source.toString());
         }
 
+    }
+
+    /** What handling one finding of a scan needs to know about the whole scan, and what it adds to it. */
+    private record ScanContext(CodeRepo codeRepo, RepoSuppressions repoSuppressions,
+                               Map<String, Long> scannedPerIdentity, AtomicInteger inheritedSuppressions,
+                               AtomicInteger relocatedFindings, List<Finding> findingsForJira) {
+    }
+
+    /**
+     * Secrets are paired with their rows by value first, see {@link SecretFindingMatcher}.
+     *
+     * @return the rows the scan did not report
+     */
+    private Collection<Finding> saveSecrets(List<Finding> scanned, List<Finding> rows, ScanContext context) {
+        SecretFindingMatcher.Match match = SecretFindingMatcher.match(scanned, rows);
+        for (Finding newFinding : scanned) {
+            Finding existingFinding = match.paired().get(newFinding);
+            if (existingFinding == null) {
+                saveNewFinding(newFinding, context);
+                continue;
+            }
+            if (match.relocated().contains(newFinding)) {
+                relocate(existingFinding, newFinding, context);
+            }
+            updateKnownFinding(existingFinding, newFinding, context);
+        }
+        return match.unmatchedRows();
+    }
+
+    /**
+     * Every other finding is paired with the row at its location, or with the one whose code moved there.
+     *
+     * @return the rows the scan did not report
+     */
+    private Collection<Finding> saveByLocation(List<Finding> scanned, List<Finding> rows, ScanContext context) {
+        // Create a map for quick lookup of existing findings by key (vulnerability, severity, location)
+        var existingFindingsMap = rows.stream()
+                .collect(Collectors.toMap(this::findingKey, finding -> finding));
+        // Edits elsewhere in a file move a finding to another line; it is still the same finding.
+        Map<Finding, Finding> movedFindings = findMovedFindings(scanned, existingFindingsMap);
+
+        for (Finding newFinding : scanned) {
+            Finding existingFinding = existingFindingsMap.remove(findingKey(newFinding));
+            if (existingFinding == null && movedFindings.containsKey(newFinding)) {
+                existingFinding = movedFindings.get(newFinding);
+                existingFindingsMap.remove(findingKey(existingFinding));
+                relocate(existingFinding, newFinding, context);
+            }
+            if (existingFinding != null) {
+                updateKnownFinding(existingFinding, newFinding, context);
+            } else {
+                saveNewFinding(newFinding, context);
+            }
+        }
+        return existingFindingsMap.values();
+    }
+
+    private void relocate(Finding existingFinding, Finding newFinding, ScanContext context) {
+        existingFinding.relocate(newFinding.getLocation(), newFinding.getExplanation());
+        context.relocatedFindings().incrementAndGet();
+    }
+
+    /** The scan reports a finding the branch already has a row for. */
+    private void updateKnownFinding(Finding existingFinding, Finding newFinding, ScanContext context) {
+        existingFinding.identifyBy(newFinding.getFingerprint());
+        // Before inheriting: a verdict this scan brought decides what may be inherited.
+        existingFinding.copyAiVerificationFrom(newFinding);
+        if (existingFinding.getStatus() != Finding.Status.SUPRESSED) {
+            existingFinding.updateStatus(Finding.Status.EXISTING, null);
+            // The finding was already known on this branch when the same one got suppressed on another.
+            if (inheritSuppressionAtSameLocation(existingFinding, context.repoSuppressions())) {
+                context.inheritedSuppressions().incrementAndGet();
+                jiraTicketLifecycleService.onFindingSuppressed(existingFinding);
+            }
+        }
+        applyAiFalsePositive(existingFinding);
+        existingFinding.noteFindingDetected();  // Ensure updatedDate is always updated
+        findingRepository.saveAndFlush(existingFinding);
+        // Include existing findings without a JIRA ticket (e.g. JIRA integration enabled after scans started)
+        if (existingFinding.getStatus() == Finding.Status.EXISTING
+                && (existingFinding.getJiraTicketKey() == null || existingFinding.getJiraTicketKey().isBlank())) {
+            context.findingsForJira().add(existingFinding);
+        }
+    }
+
+    /** The scan reports a finding the branch has no row for. */
+    private void saveNewFinding(Finding newFinding, ScanContext context) {
+        // Auto-suppress across branches: if (repo, vuln, location) is already SUPRESSED in any branch, inherit that state
+        newFinding.updateStatus(Finding.Status.NEW, null);
+        if (inheritSuppressionAtSameLocation(newFinding, context.repoSuppressions())
+                || inheritSuppressionOfMovedCode(newFinding, context.codeRepo(), context.repoSuppressions(), context.scannedPerIdentity())) {
+            context.inheritedSuppressions().incrementAndGet();
+        }
+        applyAiFalsePositive(newFinding);
+        Finding savedFinding = findingRepository.saveAndFlush(newFinding);
+        checkSuppressRuleService.validate(savedFinding);
+        if (savedFinding.getStatus() == Finding.Status.NEW) {
+            context.findingsForJira().add(savedFinding);
+        }
     }
 
     /**
@@ -205,7 +262,7 @@ public class CreateFindingService {
         if (fingerprint == null || finding.getVulnerability() == null) {
             return null;
         }
-        return finding.getVulnerability().getId() + "|" + finding.getSeverity() + "|" + fingerprint;
+        return finding.getVulnerability().getId() + "|" + finding.getScannerSeverity() + "|" + fingerprint;
     }
 
     /** Suppressions in force in the repository: by vulnerability and location, and by vulnerability and fingerprint. */
@@ -404,7 +461,7 @@ public class CreateFindingService {
 
     private String findingKey(Finding finding) {
         Long vulnId = finding.getVulnerability() != null ? finding.getVulnerability().getId() : null;
-        return vulnId + "|" + finding.getSeverity() + "|" + finding.getLocation();
+        return vulnId + "|" + finding.getScannerSeverity() + "|" + finding.getLocation();
     }
 
     /**
@@ -625,12 +682,13 @@ public class CreateFindingService {
         };
     }
 
-    private List<Finding> mergeFindings(List<Finding> findings) {
+    /** Folds what a scan reports twice into one; two secrets on one line stay two. */
+    private List<Finding> mergeFindings(List<Finding> findings, Finding.Source source) {
         // Use a LinkedHashMap to preserve the order of insertion
         Map<String, Finding> mergedFindingsMap = new LinkedHashMap<>();
 
         for (Finding finding : findings) {
-            String key = generateKey(finding);
+            String key = generateKey(finding, source);
             if (!mergedFindingsMap.containsKey(key)) {
                 mergedFindingsMap.put(key, finding);
             } else {
@@ -642,8 +700,9 @@ public class CreateFindingService {
         return new ArrayList<>(mergedFindingsMap.values());
     }
 
-    private String generateKey(Finding finding) {
-        return finding.getLocation() + "|" + finding.getVulnerability().getId();
+    private String generateKey(Finding finding, Finding.Source source) {
+        String key = finding.getLocation() + "|" + finding.getVulnerability().getId();
+        return source == Finding.Source.SECRETS ? key + "|" + finding.getFingerprint() : key;
     }
 
     public List<Finding> mapBearerScanToFindings(BearerScanSecurity scanSecurity, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
