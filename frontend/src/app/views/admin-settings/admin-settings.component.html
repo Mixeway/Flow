@@ -685,6 +685,16 @@
                                             <label cFormCheckLabel [for]="'llmDisableThinking-' + llm.source" class="ms-2">Disable thinking on retry</label>
                                         </c-form-check>
                                     </div>
+                                    <div class="mb-3" *ngIf="llm.source === 'SECRETS'">
+                                        <c-form-check [switch]="true">
+                                            <input cFormCheckInput [id]="'llmSendRawValue-' + llm.source" type="checkbox"
+                                                   [(ngModel)]="llm.sendRawValue" />
+                                            <label cFormCheckLabel [for]="'llmSendRawValue-' + llm.source" class="ms-2">Send secret values to the model unmasked</label>
+                                        </c-form-check>
+                                        <small class="text-muted">
+                                            Only for a locally hosted model. Conversations are not recorded while this is on.
+                                        </small>
+                                    </div>
                                     <div class="d-flex flex-wrap align-items-center gap-2">
                                         <button cButton color="secondary" type="button"
                                                 [disabled]="llmConnectivityTesting[llm.source]"

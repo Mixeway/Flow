@@ -10,6 +10,7 @@ export interface LlmSourceConfigRequest {
     severities: string[];
     reasoningEffort: string;
     disableThinking: boolean;
+    sendRawValue: boolean;
 }
 
 export interface OtherConfigRequestDTO {

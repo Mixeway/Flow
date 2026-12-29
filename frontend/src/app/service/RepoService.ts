@@ -7,6 +7,8 @@ export type InactiveTokenStatus = 'UNAUTHORIZED' | 'NOT_FOUND' | 'UNREACHABLE';
 
 export type SastLlmPhase = 'IDLE' | 'QUEUED' | 'PREPARING' | 'ANALYZING';
 
+export type LlmSource = 'SAST' | 'SECRETS';
+
 export interface SastLlmProgressView {
     phase: SastLlmPhase;
     analyzed: number;
@@ -59,8 +61,11 @@ export class RepoService {
         return this.http.get<any>(this.loginUrl + '/api/v1/coderepo/' + id,{ withCredentials: true });
     }
     getSastLlmProgress(id: number): Observable<{ active: boolean; phase: SastLlmPhase; analyzed: number; total: number }> {
+        return this.getLlmProgress(id, 'SAST');
+    }
+    getLlmProgress(id: number, source: LlmSource): Observable<{ active: boolean; phase: SastLlmPhase; analyzed: number; total: number }> {
         return this.http.get<{ active: boolean; phase: SastLlmPhase; analyzed: number; total: number }>(
-            this.loginUrl + '/api/v1/coderepo/' + id + '/sast-llm-progress',
+            this.loginUrl + '/api/v1/coderepo/' + id + '/llm-progress?source=' + source,
             { withCredentials: true }
         );
     }

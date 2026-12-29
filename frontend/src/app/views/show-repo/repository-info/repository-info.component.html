@@ -40,15 +40,23 @@
                     </span>
                 </ng-container>
             </div>
-            <div class="llm-progress" *ngIf="llmProgress">
-                <div class="llm-progress-label">{{ llmProgressLabel }}</div>
-                <c-progress thin>
-                    <c-progress-bar *ngIf="llmCounting; else llmPending" [value]="llmPercent" color="info"></c-progress-bar>
-                    <ng-template #llmPending>
-                        <c-progress-bar [value]="100" color="info" variant="striped" [animated]="true"></c-progress-bar>
-                    </ng-template>
-                </c-progress>
-            </div>
+            <ng-container *ngIf="llmProgress">
+                <ng-container *ngTemplateOutlet="llmBar; context: { progress: llmProgress, analysis: 'AI analysis' }"></ng-container>
+            </ng-container>
+            <ng-container *ngIf="secretsLlmProgress">
+                <ng-container *ngTemplateOutlet="llmBar; context: { progress: secretsLlmProgress, analysis: 'Secrets AI analysis' }"></ng-container>
+            </ng-container>
+            <ng-template #llmBar let-progress="progress" let-analysis="analysis">
+                <div class="llm-progress">
+                    <div class="llm-progress-label">{{ llmProgressLabel(progress, analysis) }}</div>
+                    <c-progress thin>
+                        <c-progress-bar *ngIf="llmCounting(progress); else llmPending" [value]="llmPercent(progress)" color="info"></c-progress-bar>
+                        <ng-template #llmPending>
+                            <c-progress-bar [value]="100" color="info" variant="striped" [animated]="true"></c-progress-bar>
+                        </ng-template>
+                    </c-progress>
+                </div>
+            </ng-template>
         </div>
 
 <div class="repo-actions d-flex align-items-center gap-2">

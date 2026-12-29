@@ -21,7 +21,7 @@ import {
     TooltipDirective,
 } from '@coreui/angular';
 import { IconDirective } from '@coreui/icons-angular';
-import { DatePipe, NgClass, NgFor, NgIf } from '@angular/common';
+import { DatePipe, NgClass, NgFor, NgIf, NgTemplateOutlet } from '@angular/common';
 import {FormsModule} from "@angular/forms";
 import {RepoService, SastLlmProgressView} from "../../../service/RepoService";
 import { RepositoryRow } from '../../../model/repository-list.models';
@@ -54,6 +54,7 @@ const SCANNERS: { key: keyof RepositoryRow['scanners']; label: string }[] = [
         NgIf,
         NgFor,
         NgClass,
+        NgTemplateOutlet,
         TooltipDirective,
         CardHeaderComponent,
         DatePipe,
@@ -74,6 +75,7 @@ export class RepositoryInfoComponent implements OnDestroy {
   @Input() repoData: any;
   @Input() scanRunning: boolean = false;
   @Input() llmProgress: SastLlmProgressView | null = null;
+  @Input() secretsLlmProgress: SastLlmProgressView | null = null;
   @Input() userRole: string = 'USER';
   @Input() topLanguages: { name: string; value: number; color: string }[] = [];
   /** The repository as the dashboard lists it: open findings of the default branch, SLA, exploitability, scanners. */
@@ -118,25 +120,26 @@ export class RepositoryInfoComponent implements OnDestroy {
   @Output() deleteRepoEvent = new EventEmitter<void>();
   @Output() accessTokenChangedEvent = new EventEmitter<void>();
 
-  get llmPercent(): number {
-    if (!this.llmProgress || this.llmProgress.total <= 0) {
+  llmPercent(progress: SastLlmProgressView): number {
+    if (progress.total <= 0) {
       return 0;
     }
-    return Math.min(100, Math.round((this.llmProgress.analyzed / this.llmProgress.total) * 100));
+    return Math.min(100, Math.round((progress.analyzed / progress.total) * 100));
   }
 
-  get llmCounting(): boolean {
-    return !!this.llmProgress && this.llmProgress.phase === 'ANALYZING' && this.llmProgress.total > 0;
+  llmCounting(progress: SastLlmProgressView): boolean {
+    return progress.phase === 'ANALYZING' && progress.total > 0;
   }
 
-  get llmProgressLabel(): string {
-    if (this.llmCounting) {
-      return `AI analysis ${this.llmProgress!.analyzed} / ${this.llmProgress!.total}`;
+  /** @param analysis what the bar calls itself, e.g. "AI analysis". */
+  llmProgressLabel(progress: SastLlmProgressView, analysis: string): string {
+    if (this.llmCounting(progress)) {
+      return `${analysis} ${progress.analyzed} / ${progress.total}`;
     }
-    if (this.llmProgress?.phase === 'QUEUED') {
-      return 'AI analysis queued…';
+    if (progress.phase === 'QUEUED') {
+      return `${analysis} queued…`;
     }
-    return 'Preparing AI analysis…';
+    return `Preparing ${analysis}…`;
   }
 
   ngOnDestroy(): void {

@@ -72,7 +72,7 @@ import { FindingDetails, FindingGroup } from '../../model/repository-findings.mo
 import { Subscription } from 'rxjs';
 import { DatatableComponent, NgxDatatableModule } from '@swimlane/ngx-datatable';
 import {DatePipe, JsonPipe, NgForOf, NgIf} from '@angular/common';
-import { RepoService, SastLlmProgressView } from '../../service/RepoService';
+import { LlmSource, RepoService, SastLlmProgressView } from '../../service/RepoService';
 import { AuthService } from '../../service/AuthService';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -234,9 +234,10 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
     assetStats: AssetStats | null = null;
     scanRunning: boolean = false;
     llmProgress: SastLlmProgressView | null = null;
-    /** SAST AI progress is read only while that analysis is running. */
-    private llmFollow = false;
-    private llmWasActive = false;
+    secretsLlmProgress: SastLlmProgressView | null = null;
+    /** AI progress of a source is read only while its analysis is running. */
+    private readonly llmFollow: Record<LlmSource, boolean> = { SAST: false, SECRETS: false };
+    private readonly llmWasActive: Record<LlmSource, boolean> = { SAST: false, SECRETS: false };
     private closed = false;
     /** How often the open repository is asked whether its scan is still running. */
     private static readonly SCAN_POLL_MS = 5000;
@@ -386,32 +387,38 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
             },
         });
         this.loadRepoInfo();
-        this.watchLlmProgress();
+        this.watchLlmProgress('SAST');
+        this.watchLlmProgress('SECRETS');
         this.loadSummary();
         this.loadFindingStats();
 
     }
 
     /**
-     * The SAST analysis bar. Asked once when the page opens, and again only while an analysis is running,
-     * from the same follow loop as the scanners. Findings reload when that analysis finishes.
+     * The analysis bar of one source. Asked once when the page opens, and again only while that analysis is
+     * running, from the same follow loop as the scanners. Findings reload when the analysis finishes.
      */
-    private watchLlmProgress(): void {
+    private watchLlmProgress(source: LlmSource): void {
         if (this.closed || !this.repoId) {
             return;
         }
-        this.repoService.getSastLlmProgress(+this.repoId).subscribe({
+        this.repoService.getLlmProgress(+this.repoId, source).subscribe({
             next: (response) => {
                 const active = !!response?.active;
-                this.llmProgress = active
+                const progress = active
                     ? { phase: response.phase, analyzed: response.analyzed, total: response.total }
                     : null;
-                if (this.llmWasActive && !active) {
+                if (source === 'SAST') {
+                    this.llmProgress = progress;
+                } else {
+                    this.secretsLlmProgress = progress;
+                }
+                if (this.llmWasActive[source] && !active) {
                     this.refreshFindings();
                     this.loadFindingStats();
                 }
-                this.llmWasActive = active;
-                this.llmFollow = active;
+                this.llmWasActive[source] = active;
+                this.llmFollow[source] = active;
                 if (active) {
                     this.followScan();
                 }
@@ -420,6 +427,10 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 // Keep the last counter. A single failed poll should not hide the bar.
             },
         });
+    }
+
+    private get llmFollowing(): boolean {
+        return this.llmFollow.SAST || this.llmFollow.SECRETS;
     }
 
     loadRepoInfo() {
@@ -522,7 +533,7 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                     this.scanInfoWatermark = null;
                     this.refreshFindings();
                     this.loadFindingStats();
-                    if (!this.llmFollow && this.scanPollTimer != null) {
+                    if (!this.llmFollowing && this.scanPollTimer != null) {
                         clearInterval(this.scanPollTimer);
                         this.scanPollTimer = null;
                     }
@@ -530,12 +541,14 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                 }
                 const stillStarting = this.scanExpectRunning
                     && (this.scanQueued || Date.now() - this.scanPollStartedAt < ShowRepoComponent.SCAN_START_GRACE_MS);
-                if (!stillStarting && !this.llmFollow) {
+                if (!stillStarting && !this.llmFollowing) {
                     this.scanRunning = false;
                     this.stopFollowingScan();
                 }
-                if (this.llmFollow) {
-                    this.watchLlmProgress();
+                for (const source of ['SAST', 'SECRETS'] as const) {
+                    if (this.llmFollow[source]) {
+                        this.watchLlmProgress(source);
+                    }
                 }
             },
         });
@@ -836,11 +849,9 @@ export class ShowRepoComponent implements OnInit, AfterViewInit, OnDestroy {
                     : `AI verification requested. ${label} analysis will run in the background.`;
                 this.toggleToast();
                 this.loadRepoInfo();
-                if (source === 'SAST') {
-                    this.llmFollow = true;
-                    this.followScan();
-                    this.watchLlmProgress();
-                }
+                this.llmFollow[source] = true;
+                this.followScan();
+                this.watchLlmProgress(source);
             },
             error: () => {
                 this.toastStatus = 'danger';

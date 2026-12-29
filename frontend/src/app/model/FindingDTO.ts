@@ -9,6 +9,9 @@ export class FindingDTO {
     last_seen: string= "";
     ai_verification_grade: string = "";
     ai_verification_confidence: number | null = null;
+    original_severity: string | null = null;
+    ai_classification: string | null = null;
+    ai_overridden_by_user: boolean = false;
 }
 interface Comment {
     inserted: string;

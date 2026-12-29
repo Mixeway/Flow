@@ -76,6 +76,12 @@ export interface FindingDetails {
   explanation: string | null;
   aiReasoning: string | null;
   aiRecommendation: string | null;
+  /** The scanner's severity, only while the AI holds the finding at a lower one. */
+  scannerSeverity: string | null;
+  /** What the AI found a secret to be; see {@link aiClassificationLabel}. */
+  aiClassification: string | null;
+  /** A person re-activated a finding the AI had suppressed. */
+  aiOverriddenByUser: boolean;
   component: { group: string | null; name: string; version: string } | null;
   cvssVector: string | null;
   /** OWASP Top 10 2021 codes, A01…A10. */
@@ -88,4 +94,19 @@ export interface FindingDetails {
   /** Status changes, oldest first. */
   history: { at: string; fromStatus: string; toStatus: string; suppressedReason: string | null }[];
   comments: { at: string; author: string; message: string }[];
+}
+
+const AI_CLASSIFICATION_LABELS: Record<string, string> = {
+  REAL_SECRET: 'Real secret',
+  TEST_CREDENTIAL: 'Test credential',
+  PUBLIC_KEY_MATERIAL: 'Public key material',
+  PUBLIC_IDENTIFIER: 'Public identifier',
+  MOCK_OR_PLACEHOLDER: 'Mock or placeholder',
+  NOT_A_SECRET: 'Not a secret',
+  UNCERTAIN: 'Uncertain'
+};
+
+/** The label of a secret's AI class; an unknown class is shown as it is. */
+export function aiClassificationLabel(classification: string | null | undefined): string {
+  return classification ? AI_CLASSIFICATION_LABELS[classification] ?? classification : '';
 }

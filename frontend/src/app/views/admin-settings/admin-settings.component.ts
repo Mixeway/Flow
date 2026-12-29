@@ -187,12 +187,13 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
         severities: string[];
         reasoningEffort: string;
         disableThinking: boolean;
+        sendRawValue: boolean;
     }> = [
-        { source: 'SAST', label: 'SAST', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 16384, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true },
-        { source: 'SCA', label: 'SCA', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 8192, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true },
-        { source: 'IAC', label: 'IaC', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 8192, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true },
-        { source: 'SECRETS', label: 'Secrets', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 8192, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true },
-        { source: 'DAST', label: 'DAST', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 8192, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true },
+        { source: 'SAST', label: 'SAST', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 16384, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true, sendRawValue: false },
+        { source: 'SCA', label: 'SCA', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 8192, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true, sendRawValue: false },
+        { source: 'IAC', label: 'IaC', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 8192, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true, sendRawValue: false },
+        { source: 'SECRETS', label: 'Secrets', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 8192, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true, sendRawValue: false },
+        { source: 'DAST', label: 'DAST', enabled: false, apiUrl: '', apiKey: '', model: '', contextWindow: 8192, scanConcurrency: 2, batchTimeoutMinutes: 30, severities: ['CRITICAL', 'HIGH'], reasoningEffort: 'medium', disableThinking: true, sendRawValue: false },
     ];
     repoTokenSearchTerm: string = '';
     repoTokenValue: string = '';
@@ -684,7 +685,7 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
         this.llmSources = this.llmSources.map(section => {
             const row = bySource.get(section.source);
             if (!row) {
-                return { ...section, enabled: false, apiUrl: '', apiKey: '', model: '' };
+                return { ...section, enabled: false, apiUrl: '', apiKey: '', model: '', sendRawValue: false };
             }
             return {
                 ...section,
@@ -699,7 +700,8 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
                     ? row.severities
                     : [...this.defaultLlmSeverities],
                 reasoningEffort: row.reasoningEffort ?? 'medium',
-                disableThinking: row.disableThinking ?? true
+                disableThinking: row.disableThinking ?? true,
+                sendRawValue: !!row.sendRawValue
             };
         });
     }
@@ -750,7 +752,8 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
                 batchTimeoutMinutes: section.batchTimeoutMinutes,
                 severities: section.severities,
                 reasoningEffort: section.reasoningEffort,
-                disableThinking: section.disableThinking
+                disableThinking: section.disableThinking,
+                sendRawValue: section.sendRawValue
             }))
         ).subscribe({
             next: () => {
@@ -779,6 +782,7 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
         severities: string[];
         reasoningEffort: string;
         disableThinking: boolean;
+        sendRawValue: boolean;
         enabled: boolean;
     }) {
         this.llmConnectivityTesting[section.source] = true;
@@ -793,7 +797,8 @@ export class AdminSettingsComponent implements OnInit, OnDestroy {
             batchTimeoutMinutes: section.batchTimeoutMinutes,
             severities: section.severities,
             reasoningEffort: section.reasoningEffort,
-            disableThinking: section.disableThinking
+            disableThinking: section.disableThinking,
+            sendRawValue: section.sendRawValue
         }).subscribe({
             next: (result) => {
                 this.llmConnectivityTesting[section.source] = false;
