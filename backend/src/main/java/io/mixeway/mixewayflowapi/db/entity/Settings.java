@@ -203,6 +203,9 @@ public class Settings {
     private String secretsLlmReasoningEffort = "medium";
     @Column(name = "secrets_llm_disable_thinking", nullable = false)
     private boolean secretsLlmDisableThinking = true;
+    /** Secret values are masked in LLM prompts unless this is set, which is meant for a locally hosted model. */
+    @Column(name = "secrets_llm_send_raw_value", nullable = false)
+    private boolean secretsLlmSendRawValue = false;
 
     @Column(name = "dast_llm_enabled", nullable = false)
     private boolean dastLlmEnabled = false;
@@ -245,7 +248,8 @@ public class Settings {
                     fields.batchTimeoutMinutes,
                     severityNames(fields.severities),
                     fields.reasoningEffort,
-                    fields.disableThinking
+                    fields.disableThinking,
+                    source == Finding.Source.SECRETS && secretsLlmSendRawValue
             ));
         }
         return views;
@@ -372,6 +376,10 @@ public class Settings {
         }
     }
 
+    public void changeSecretsLlmSendRawValue(boolean sendRawValue) {
+        this.secretsLlmSendRawValue = sendRawValue;
+    }
+
     private LlmFields llmFields(Finding.Source source) {
         return switch (source) {
             case SAST -> new LlmFields(sastLlmEnabled, sastLlmApiUrl, sastLlmApiKey, sastLlmModel, sastLlmContextWindow, sastLlmScanConcurrency, sastLlmBatchTimeoutMinutes, sastLlmSeverities, sastLlmReasoningEffort, sastLlmDisableThinking);
@@ -429,10 +437,11 @@ public class Settings {
         private final List<String> severities;
         private final String reasoningEffort;
         private final boolean disableThinking;
+        private final boolean sendRawValue;
 
         public LlmSourceView(String source, boolean enabled, String apiUrl, String model, boolean apiKeyConfigured,
                              int contextWindow, int scanConcurrency, int batchTimeoutMinutes, List<String> severities,
-                             String reasoningEffort, boolean disableThinking) {
+                             String reasoningEffort, boolean disableThinking, boolean sendRawValue) {
             this.source = source;
             this.enabled = enabled;
             this.apiUrl = apiUrl;
@@ -444,6 +453,7 @@ public class Settings {
             this.severities = severities;
             this.reasoningEffort = reasoningEffort == null ? "" : reasoningEffort;
             this.disableThinking = disableThinking;
+            this.sendRawValue = sendRawValue;
         }
     }
 

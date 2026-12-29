@@ -132,6 +132,12 @@ public class LlmApiClient {
         );
     }
 
+    /** Whether the administrator allowed secret values to reach the secrets model unmasked. */
+    public boolean sendsRawSecretValues() {
+        Settings settings = findSettingsService.get();
+        return settings != null && settings.isSecretsLlmSendRawValue();
+    }
+
     public int scanConcurrency(Finding.Source source) {
         Settings settings = findSettingsService.get();
         if (settings == null || source == null) {

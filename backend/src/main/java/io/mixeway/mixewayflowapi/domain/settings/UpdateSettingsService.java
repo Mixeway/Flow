@@ -187,6 +187,9 @@ public class UpdateSettingsService {
                         severities, reasoningEffort, disableThinking);
                 log.info("[Settings] LLM disabled for {}", source);
             }
+            if (source == Finding.Source.SECRETS) {
+                settings.changeSecretsLlmSendRawValue(Boolean.TRUE.equals(dto.getSendRawValue()));
+            }
         }
     }
 

@@ -21,4 +21,6 @@ public class LlmSourceConfigDto {
     private List<String> severities;
     private String reasoningEffort;
     private Boolean disableThinking;
+    /** Read for the SECRETS source only. */
+    private Boolean sendRawValue;
 }

@@ -4,6 +4,7 @@ import io.mixeway.mixewayflowapi.api.admin.dto.ConfigGithubAdvancedSecurityReque
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigScaRequestDto;
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigSmtpRequestDto;
 import io.mixeway.mixewayflowapi.api.admin.dto.ConfigWizRequestDto;
+import io.mixeway.mixewayflowapi.api.admin.dto.LlmSourceConfigDto;
 import io.mixeway.mixewayflowapi.config.TestConfig;
 import io.mixeway.mixewayflowapi.db.entity.Settings;
 import io.mixeway.mixewayflowapi.exceptions.SettingsException;
@@ -14,6 +15,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.junit4.SpringRunner;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -130,5 +133,29 @@ class UpdateSettingsServiceTest {
         updateSettingsService.changeSettingsGithubAdvancedSecurityConfig(disableDto);
         assertFalse(findSettingsService.get().isEnableGithubAdvancedSecurity());
         assertFalse(findSettingsService.getAdditionalScannerConfig().isGithubAdvancedSecurityEnabled());
+    }
+
+    @Test
+    void sendRawValueIsStoredForSecretsOnly() throws SettingsException {
+        updateSettingsService.changeSettingsLlm(List.of(llmSource("SECRETS", true)));
+        assertTrue(findSettingsService.get().isSecretsLlmSendRawValue());
+
+        updateSettingsService.changeSettingsLlm(List.of(llmSource("SAST", false)));
+        assertTrue(findSettingsService.get().isSecretsLlmSendRawValue());
+        assertEquals(List.of("SECRETS"), findSettingsService.get().getLlmSources().stream()
+                .filter(Settings.LlmSourceView::isSendRawValue)
+                .map(Settings.LlmSourceView::getSource)
+                .toList());
+
+        updateSettingsService.changeSettingsLlm(List.of(llmSource("SECRETS", false)));
+        updateSettingsService.changeSettingsLlm(List.of(llmSource("SAST", true)));
+        assertFalse(findSettingsService.get().isSecretsLlmSendRawValue());
+    }
+
+    private static LlmSourceConfigDto llmSource(String source, boolean sendRawValue) {
+        LlmSourceConfigDto dto = new LlmSourceConfigDto();
+        dto.setSource(source);
+        dto.setSendRawValue(sendRawValue);
+        return dto;
     }
 }
