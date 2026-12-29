@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * markdown fences, thinking tags, trailing commas, a missing {@code action},
  * a duplicated opening brace, and confidence written as a string.
  */
-final class SastReactResponseParser {
+public final class SastReactResponseParser {
 
     private static final Pattern THINKING = Pattern.compile(
             "(?is)<\\s*(think|thinking|redacted_reasoning)\\b[^>]*>.*?</\\s*\\1\\s*>");
@@ -42,7 +42,7 @@ final class SastReactResponseParser {
     private SastReactResponseParser() {
     }
 
-    static JsonNode tryParse(String content) {
+    public static JsonNode tryParse(String content) {
         try {
             return MAPPER.readTree(extractJson(content));
         } catch (Exception e) {

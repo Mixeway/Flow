@@ -1,11 +1,17 @@
 package io.mixeway.mixewayflowapi.integrations.scanner.secrets.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
+import io.mixeway.mixewayflowapi.db.entity.CodeRepoBranch;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
 import io.mixeway.mixewayflowapi.db.entity.Vulnerability;
+import io.mixeway.mixewayflowapi.domain.finding.CreateFindingService;
+import io.mixeway.mixewayflowapi.integrations.llm.service.LlmApiClient;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.Secret;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretCandidate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.InOrder;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,6 +20,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class SecretCandidatesTest {
 
@@ -100,6 +107,31 @@ class SecretCandidatesTest {
         } finally {
             Files.delete(report);
         }
+    }
+
+    @Test
+    void savedCandidatesAreAssessedOnlyWhenTheModelIsConfigured() throws Exception {
+        CreateFindingService createFindingService = mock(CreateFindingService.class);
+        LlmApiClient llmApiClient = mock(LlmApiClient.class);
+        SecretFindingVerificationService verification = mock(SecretFindingVerificationService.class);
+        SecretsService service = spy(new SecretsService(new ObjectMapper(), createFindingService,
+                mock(SecretScanningAlertService.class), llmApiClient, verification));
+        CodeRepo codeRepo = new CodeRepo("app", "https://example.com/app", "token", null, 1, CodeRepo.RepoType.GITHUB);
+        CodeRepoBranch branch = new CodeRepoBranch("main", codeRepo);
+        List<SecretCandidate> candidates = List.of(candidate("K", "a.env"));
+        doReturn(candidates).when(service).scan("dir", codeRepo, branch);
+
+        service.runGitleaksWithLlmEvaluation("dir", codeRepo, branch);
+
+        verifyNoInteractions(verification);
+        when(llmApiClient.isEnabled(Finding.Source.SECRETS)).thenReturn(true);
+
+        service.runGitleaksWithLlmEvaluation("dir", codeRepo, branch);
+
+        InOrder order = inOrder(createFindingService, verification);
+        order.verify(createFindingService, times(2)).saveFindings(List.of(candidates.get(0).finding()), branch, codeRepo,
+                Finding.Source.SECRETS, null);
+        order.verify(verification).verify(candidates, "dir", codeRepo, branch);
     }
 
     private static Secret secret(String file, int line) {

@@ -102,7 +102,7 @@ public class CodeSearchService {
             Iterator<Path> it = walk.iterator();
             while (it.hasNext() && matches.size() < MAX_MATCHES && scannedFiles < MAX_FILES_TO_SCAN) {
                 Path p = it.next();
-                if (Files.isDirectory(p)) continue;
+                if (Files.isSymbolicLink(p) || Files.isDirectory(p)) continue;
                 if (isSkipped(base, p)) continue;
                 if (!isSource(p)) continue;
                 Path relPath = base.relativize(p);
@@ -136,7 +136,9 @@ public class CodeSearchService {
             return "Search failed: " + e.getMessage();
         } catch (Exception e) {
             // Defensive: never let a tool call bubble an exception into the LLM loop.
-            log.warn("[CodeSearchService] searchRepo failed for pattern '{}': {}", pattern, e.getMessage());
+            // The pattern may hold a secret's value.
+            log.warn("[CodeSearchService] searchRepo failed for a pattern of {} characters: {}",
+                    pattern.length(), e.getMessage());
             return "Search failed unexpectedly.";
         }
 
@@ -200,7 +202,8 @@ public class CodeSearchService {
         } catch (IOException e) {
             return "Search failed: " + e.getMessage();
         } catch (Exception e) {
-            log.warn("[CodeSearchService] findFiles failed for glob '{}': {}", glob, e.getMessage());
+            log.warn("[CodeSearchService] findFiles failed for a glob of {} characters: {}",
+                    glob.length(), e.getMessage());
             return "Search failed unexpectedly.";
         }
 
@@ -228,7 +231,7 @@ public class CodeSearchService {
         try {
             base = Path.of(repoDir).toRealPath();
             target = base.resolve(relPath.trim()).normalize();
-            if (!target.startsWith(base)) {
+            if (!isReadable(base, target) || (Files.exists(target) && !isReadable(base, target.toRealPath()))) {
                 return "Access denied: path is outside the repository.";
             }
         } catch (IOException e) {
@@ -267,6 +270,19 @@ public class CodeSearchService {
             sb.append(i).append("| ").append(clip(lines.get(i - 1))).append('\n');
         }
         return sb.toString();
+    }
+
+    /** Inside the checkout and not Git's own data, whose configuration may hold the clone URL's access token. */
+    private static boolean isReadable(Path base, Path file) {
+        if (!file.startsWith(base)) {
+            return false;
+        }
+        for (Path part : base.relativize(file)) {
+            if (part.toString().equalsIgnoreCase(".git")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean isSkipped(Path base, Path file) {

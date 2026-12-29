@@ -1,5 +1,6 @@
 package io.mixeway.mixewayflowapi.integrations.scanner.sast.service;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -7,11 +8,15 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CodeSearchServiceTest {
+
+    private static final String REFUSED = "Access denied: path is outside the repository.";
 
     @TempDir
     Path repo;
@@ -69,6 +74,52 @@ class CodeSearchServiceTest {
         assertTrue(service.findFiles(repo.toString(), "*.gradle").startsWith("No matches found for glob"));
         assertTrue(service.findFiles(repo.toString(), "").startsWith("No results"));
         assertTrue(service.findFiles(repo.toString(), "[").startsWith("No results (invalid glob"));
+    }
+
+    @Test
+    void gitMetadataIsNotRead() throws IOException {
+        write(".git/config", "url = https://oauth2:clone-token@example.com/app.git\n");
+        write("sub/.git/config", "url = https://oauth2:clone-token@example.com/sub.git\n");
+
+        for (String path : List.of(".git/config", "src/../.git/config", "./.git/config", ".GIT/config", "sub/.git/config")) {
+            assertEquals(REFUSED, service.readFile(repo.toString(), path, 1, 10), path);
+        }
+        assertTrue(service.readFile(repo.toString(), "config/settings.py", 1, 10).contains("PRE_CONSUME_SCRIPT"));
+    }
+
+    @Test
+    void linkLeavingTheCheckoutIsNotRead(@TempDir Path outside) throws IOException {
+        Files.writeString(outside.resolve("private.txt"), "outside content\n");
+        write(".git/config", "url = https://oauth2:clone-token@example.com/app.git\n");
+        link("leaving.txt", outside.resolve("private.txt"));
+        link("leaving-dir", outside);
+        link("metadata.txt", repo.resolve(".git/config"));
+        link("settings-link.py", repo.resolve("config/settings.py"));
+
+        assertEquals(REFUSED, service.readFile(repo.toString(), "leaving.txt", 1, 10));
+        assertEquals(REFUSED, service.readFile(repo.toString(), "leaving-dir/private.txt", 1, 10));
+        assertEquals(REFUSED, service.readFile(repo.toString(), "metadata.txt", 1, 10));
+        assertTrue(service.readFile(repo.toString(), "settings-link.py", 1, 10).contains("PRE_CONSUME_SCRIPT"));
+    }
+
+    @Test
+    void searchSkipsSymbolicLinks(@TempDir Path outside) throws IOException {
+        Files.writeString(outside.resolve("private.py"), "OUTSIDE_MARKER = 1\n");
+        write("inside.py", "OUTSIDE_MARKER = 2\n");
+        link("leaving.py", outside.resolve("private.py"));
+
+        String result = service.searchRepo(repo.toString(), "OUTSIDE_MARKER", "");
+
+        assertTrue(result.contains("inside.py:1"));
+        assertFalse(result.contains("leaving.py"));
+    }
+
+    private void link(String relative, Path target) {
+        try {
+            Files.createSymbolicLink(repo.resolve(relative), target);
+        } catch (IOException | UnsupportedOperationException e) {
+            Assumptions.assumeTrue(false, "symbolic links cannot be created here");
+        }
     }
 
     private void write(String relative, String content) throws IOException {

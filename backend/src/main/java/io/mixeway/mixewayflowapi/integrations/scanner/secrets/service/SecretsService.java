@@ -6,6 +6,7 @@ import io.mixeway.mixewayflowapi.db.entity.CodeRepo;
 import io.mixeway.mixewayflowapi.db.entity.CodeRepoBranch;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
 import io.mixeway.mixewayflowapi.domain.finding.CreateFindingService;
+import io.mixeway.mixewayflowapi.integrations.llm.service.LlmApiClient;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.Secret;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretCandidate;
 import io.mixeway.mixewayflowapi.utils.ScannerProcesses;
@@ -38,6 +39,8 @@ public class SecretsService {
     private final ObjectMapper objectMapper;
     private final CreateFindingService createFindingService;
     private final SecretScanningAlertService secretScanningAlertService;
+    private final LlmApiClient llmApiClient;
+    private final SecretFindingVerificationService secretFindingVerificationService;
 
     /** Hard timeout (minutes) for the gitleaks / filtering processes; overridable via SCAN_TIMEOUT_MINUTES. */
     @Value("${scan.timeout-minutes:30}")
@@ -54,10 +57,16 @@ public class SecretsService {
      * @throws InterruptedException If the scanning process is interrupted.
      */
     public void runGitleaks(String repoDir, CodeRepo codeRepo, CodeRepoBranch branch) throws IOException, InterruptedException {
-        List<Finding> findings = scan(repoDir, codeRepo, branch).stream()
+        scanAndSave(repoDir, codeRepo, branch);
+    }
+
+    private List<SecretCandidate> scanAndSave(String repoDir, CodeRepo codeRepo, CodeRepoBranch branch) throws IOException, InterruptedException {
+        List<SecretCandidate> candidates = scan(repoDir, codeRepo, branch);
+        List<Finding> findings = candidates.stream()
                 .map(SecretCandidate::finding)
                 .collect(Collectors.toList());
         createFindingService.saveFindings(findings, branch, codeRepo, Finding.Source.SECRETS, null);
+        return candidates;
     }
 
     /**
@@ -144,12 +153,14 @@ public class SecretsService {
     }
 
     /**
-     * Placeholder for LLM-based false positive verification of secret findings.
+     * Runs the same scan as {@link #runGitleaks}, saves its findings and lets the LLM assess them when one is
+     * configured for secrets.
      */
-    public void runGitleaksWithLlmEvaluation(String repoDir, CodeRepo codeRepo, CodeRepoBranch branch) {
-        // TODO: evaluate existing SECRETS findings with LLM
-        log.debug("[GitLeaks SecretScan] Secrets LLM evaluation is not implemented yet [{} / {}]",
-                codeRepo.getRepourl(), branch.getName());
+    public void runGitleaksWithLlmEvaluation(String repoDir, CodeRepo codeRepo, CodeRepoBranch branch) throws IOException, InterruptedException {
+        List<SecretCandidate> candidates = scanAndSave(repoDir, codeRepo, branch);
+        if (llmApiClient.isEnabled(Finding.Source.SECRETS)) {
+            secretFindingVerificationService.verify(candidates, repoDir, codeRepo, branch);
+        }
     }
 
     /**
