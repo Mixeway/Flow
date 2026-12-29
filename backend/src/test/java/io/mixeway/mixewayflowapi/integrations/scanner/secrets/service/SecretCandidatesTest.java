@@ -5,7 +5,12 @@ import io.mixeway.mixewayflowapi.db.entity.Vulnerability;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.Secret;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretCandidate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -81,6 +86,20 @@ class SecretCandidatesTest {
             assertFalse(printed.contains("aws_key"));
         }
         assertTrue(candidate.toString().contains("a.env"));
+    }
+
+    @Test
+    void gitleaksReportIsCreatedOutsideTheCheckout(@TempDir Path checkout) throws IOException {
+        Path report = SecretsService.createGitleaksReport();
+        try {
+            assertTrue(report.isAbsolute());
+            assertFalse(report.toRealPath().startsWith(checkout.toRealPath()));
+            if (report.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(report));
+            }
+        } finally {
+            Files.delete(report);
+        }
     }
 
     private static Secret secret(String file, int line) {

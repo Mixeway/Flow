@@ -7,10 +7,12 @@ import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvid
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 
@@ -59,7 +61,7 @@ class SecretEvidenceBuilderTest {
     @Test
     void placeholdersAreRecognised() {
         for (String value : List.of("changeme", "<your-api-key>", "${API_KEY}", "xxxxxxxxxxxx",
-                "abcdefghijkl", "123456789012", "your-example-token")) {
+                "abcdefghijkl", "123456789012", "your-example-token", "CHANGEME", "ChangeMe")) {
             assertTrue(evidenceOf(value).placeholder(), value);
         }
     }
@@ -137,6 +139,11 @@ class SecretEvidenceBuilderTest {
         assertClass(PathClass.TEST, "src/main/java/FooTest.java");
         assertClass(PathClass.TEST, "src/__tests__/a.js");
         assertClass(PathClass.CODE, "src/main/java/contest/Entry.java");
+        assertClass(PathClass.CONFIG, "chart/templates/secret.yaml");
+        assertClass(PathClass.CODE, "src/main/resources/templates/mail.html");
+        assertClass(PathClass.EXAMPLE, ".env.template");
+        assertClass(PathClass.EXAMPLE, "config.template.yml");
+        assertClass(PathClass.EXAMPLE, "examples/main.go");
     }
 
     @Test
@@ -236,7 +243,10 @@ class SecretEvidenceBuilderTest {
 
     @Test
     void unreadableFileIsSkipped() throws IOException {
-        Files.write(repo.resolve("blob.bin"), new byte[]{0x00, (byte) 0xFF, (byte) 0xFE});
+        ByteArrayOutputStream blob = new ByteArrayOutputStream();
+        blob.write(new byte[]{0x00, (byte) 0xFF, (byte) 0xFE});
+        blob.write(RANDOM.getBytes(StandardCharsets.UTF_8));
+        Files.write(repo.resolve("blob.bin"), blob.toByteArray());
         write("a.yml", "key: " + RANDOM);
 
         SecretEvidence evidence = assertDoesNotThrow(() -> evidenceOf(RANDOM));
@@ -270,6 +280,101 @@ class SecretEvidenceBuilderTest {
         assertEquals("api.token", evidence.places().get(0).variableName());
         assertEquals(List.of("api.acme.test"), evidence.nearbyHosts());
         assertFalse(evidence.toString().contains(value), evidence.toString());
+    }
+
+    @Test
+    void fileAboveOneMebibyteIsSkipped() throws IOException {
+        write("big.txt", RANDOM + "\n" + "x".repeat(1024 * 1024));
+
+        SecretEvidence evidence = evidenceOf(RANDOM);
+
+        assertEquals(0, evidence.occurrencesInTests());
+        assertEquals(0, evidence.occurrencesElsewhere());
+        assertFalse(evidence.inHead());
+    }
+
+    @Test
+    void veryLongLineNearTheSecretDoesNotStallTheBuild() throws IOException {
+        String longLine = "a.".repeat(100_000);
+        write("config/app.yml", "key: " + RANDOM + "\n" + longLine + "\n");
+        SecretCandidate candidate = candidate(RANDOM, longLine + " = " + RANDOM, "config/app.yml", 2);
+
+        SecretEvidence evidence = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> build(RANDOM, candidate));
+
+        assertTrue(evidence.inHead());
+        assertNull(evidence.places().get(0).variableName());
+    }
+
+    @Test
+    void privateKeyHeaderInAnyCandidateWins() {
+        SecretCandidate publicKey = candidate(RANDOM, pem("PUBLIC " + "KEY"), "a.pem", 1);
+        SecretCandidate privateKey = candidate(RANDOM, pem("PRIVATE " + "KEY"), "b.pem", 1);
+
+        SecretEvidence evidence = builder.build(
+                new SecretGroup(RANDOM, List.of(publicKey, privateKey)), repo.toString());
+
+        assertEquals(PemType.PRIVATE_KEY, evidence.pemType());
+    }
+
+    @Test
+    void checkoutDirectoryNameDoesNotClassifyFiles() throws IOException {
+        write("demo-tests/src/main/java/Pay.java", "// " + RANDOM);
+        Path checkout = repo.resolve("demo-tests");
+        String absolute = checkout.resolve("src/main/java/Pay.java").toString();
+
+        SecretEvidence.Place place = builder.build(
+                new SecretGroup(RANDOM, List.of(candidate(RANDOM, null, absolute, 1))), checkout.toString())
+                .places().get(0);
+
+        assertEquals(PathClass.CODE, place.pathClass());
+        assertEquals("src/main/java/Pay.java", place.file());
+        assertTrue(place.comment());
+    }
+
+    @Test
+    void filesOutsideTheCheckoutAreNeitherClassifiedNorRead() throws IOException {
+        write("outside/test/A.java", "// " + RANDOM);
+        Path checkout = Files.createDirectories(repo.resolve("checkout"));
+
+        for (String file : List.of(repo.resolve("outside/test/A.java").toString(), "../outside/test/A.java")) {
+            SecretEvidence.Place place = builder.build(
+                    new SecretGroup(RANDOM, List.of(candidate(RANDOM, null, file, 1))), checkout.toString())
+                    .places().get(0);
+
+            assertEquals(PathClass.CODE, place.pathClass(), file);
+            assertNull(place.profile(), file);
+            assertFalse(place.comment(), file);
+        }
+    }
+
+    @Test
+    void jwtSummaryIsBounded() {
+        StringBuilder payload = new StringBuilder("{\"iss\":\"line\\nbreak\\u2028" + "i".repeat(500) + "\"");
+        payload.append(",\"").append("n".repeat(500)).append("\":1");
+        for (int i = 0; i < 40; i++) {
+            payload.append(",\"field").append(i).append("\":1");
+        }
+        payload.append('}');
+        String token = base64Url("{\"alg\":\"HS256\"}") + "." + base64Url(payload.toString()) + ".sig";
+
+        String summary = evidenceOf(token).jwtSummary();
+
+        assertTrue(summary.contains("field17"), summary);
+        assertFalse(summary.contains("field18"), summary);
+        assertFalse(summary.contains("n".repeat(101)), summary);
+        assertFalse(summary.contains("i".repeat(101)), summary);
+        assertTrue(summary.contains("iss=linebreak"), summary);
+        assertFalse(summary.contains("\n"), summary);
+        assertFalse(summary.contains(String.valueOf((char) 0x2028)), summary);
+    }
+
+    @Test
+    void variableNameIsTheNearestAssignment() {
+        String match = "{\"username\": \"admin\", \"password\": \"" + RANDOM + "\"}";
+
+        SecretEvidence evidence = build(RANDOM, candidate(RANDOM, match, "a.json", 1));
+
+        assertEquals("password", evidence.places().get(0).variableName());
     }
 
     private SecretEvidence evidenceOf(String value) {

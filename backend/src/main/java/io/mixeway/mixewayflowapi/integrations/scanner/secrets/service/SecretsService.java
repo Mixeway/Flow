@@ -18,6 +18,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -64,29 +66,35 @@ public class SecretsService {
      * @return the secrets Gitleaks found and the filter kept, followed by those only GitHub secret scanning knows about
      */
     List<SecretCandidate> scan(String repoDir, CodeRepo codeRepo, CodeRepoBranch branch) throws IOException, InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder("gitleaks", "detect", "--source", ".", "-r", "secrets.json");
-        pb.directory(new File(repoDir));
-        executeCommand(pb);
-        String secretsJsonPath = repoDir + File.separator + "secrets.json";
-        List<Secret> secrets = objectMapper.readValue(new File(secretsJsonPath), new TypeReference<List<Secret>>() {});
-
-        String scriptPath = "/app/secrets_filtering_service.py";
-        ProcessBuilder pythonPb = new ProcessBuilder("python3", scriptPath, secretsJsonPath);
-        pythonPb.directory(new File(repoDir));
-        pythonPb.redirectErrorStream(true);
-        Process process = ScannerProcesses.start(pythonPb);
+        List<Secret> secrets;
         StringBuilder output = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                output.append(line);
-            }
-            if (!process.waitFor(scanTimeoutMinutes, TimeUnit.MINUTES)) {
-                log.warn("[GitLeaks SecretScan] Secret filtering did not finish within {} minutes. Terminating process [for: {}].",
-                        scanTimeoutMinutes, repoDir);
+        // The report holds every value in plain text, so it never lies in the checkout and does not outlive the scan.
+        Path report = createGitleaksReport();
+        try {
+            ProcessBuilder pb = new ProcessBuilder("gitleaks", "detect", "--source", ".", "-r", report.toString());
+            pb.directory(new File(repoDir));
+            executeCommand(pb);
+            secrets = objectMapper.readValue(report.toFile(), new TypeReference<List<Secret>>() {});
+
+            String scriptPath = "/app/secrets_filtering_service.py";
+            ProcessBuilder pythonPb = new ProcessBuilder("python3", scriptPath, report.toString());
+            pythonPb.directory(new File(repoDir));
+            pythonPb.redirectErrorStream(true);
+            Process process = ScannerProcesses.start(pythonPb);
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    output.append(line);
+                }
+                if (!process.waitFor(scanTimeoutMinutes, TimeUnit.MINUTES)) {
+                    log.warn("[GitLeaks SecretScan] Secret filtering did not finish within {} minutes. Terminating process [for: {}].",
+                            scanTimeoutMinutes, repoDir);
+                }
+            } finally {
+                ScannerProcesses.killTree(process);
             }
         } finally {
-            ScannerProcesses.killTree(process);
+            deleteGitleaksReport(report);
         }
 
         String secretFilteringResult = output.toString();
@@ -103,6 +111,19 @@ public class SecretsService {
         candidates.addAll(secretScanningAlertService.candidatesMissedByFlow(codeRepo, branch,
                 candidates.stream().map(SecretCandidate::finding).collect(Collectors.toList())));
         return candidates;
+    }
+
+    /** An empty file in the system's temporary directory, readable by the application's user only. */
+    static Path createGitleaksReport() throws IOException {
+        return Files.createTempFile("gitleaks-", ".json").toAbsolutePath();
+    }
+
+    private static void deleteGitleaksReport(Path report) {
+        try {
+            Files.deleteIfExists(report);
+        } catch (IOException e) {
+            log.warn("[GitLeaks SecretScan] The report {} could not be deleted: {}", report, e.getClass().getSimpleName());
+        }
     }
 
     /**

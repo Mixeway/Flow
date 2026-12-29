@@ -11,10 +11,12 @@ import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvid
 import lombok.extern.log4j.Log4j2;
 import org.springframework.stereotype.Component;
 
+import java.io.IOError;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
@@ -45,12 +47,17 @@ public class SecretEvidenceBuilder {
     private static final long MAX_FILE_BYTES = 1024 * 1024;
     private static final int HOST_WINDOW_LINES = 5;
     private static final int MAX_HOSTS = 10;
+    /** Longer lines are generated or hostile content; nothing is read from them. */
+    private static final int MAX_LINE_CHARS = 2000;
+    private static final int MAX_JWT_FIELDS = 20;
+    private static final int MAX_JWT_TEXT = 100;
+    private static final Pattern UNPRINTABLE = Pattern.compile("[\\p{C}\\p{Zl}\\p{Zp}]");
 
     private static final Pattern UUID = Pattern.compile("\\p{XDigit}{8}(-\\p{XDigit}{4}){3}-\\p{XDigit}{12}");
     private static final Pattern HEX = Pattern.compile("\\p{XDigit}+");
     private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/]+={0,2}");
     private static final Pattern JWT = Pattern.compile("([A-Za-z0-9_-]+)\\.([A-Za-z0-9_-]+)\\.[A-Za-z0-9_-]*");
-    private static final Pattern PEM_HEADER = Pattern.compile("-----BEGIN ([A-Z0-9 ]+)-----");
+    private static final Pattern PEM_HEADER = Pattern.compile("-----BEGIN ([A-Z0-9 ]{1,64})-----");
     private static final Pattern ANGLE_BRACKETS = Pattern.compile("<[^<>]*>");
     private static final Pattern VARIABLE_REFERENCE = Pattern.compile("\\$\\{[^}]*}");
     private static final List<String> PLACEHOLDER_WORDS =
@@ -63,7 +70,9 @@ public class SecretEvidenceBuilder {
     private static final Set<String> MOCK_TOKENS = Set.of("mock", "mocks", "stub", "stubs");
     private static final Set<String> TEST_TOKENS = Set.of("test", "tests", "spec", "specs");
     private static final Set<String> EXAMPLE_TOKENS =
-            Set.of("example", "examples", "sample", "samples", "demo", "demos", "template", "templates");
+            Set.of("example", "examples", "sample", "samples", "demo", "demos");
+    /** Only in a file name: a templates directory holds production files in Helm, Spring and Django. */
+    private static final Set<String> TEMPLATE_TOKENS = Set.of("template", "templates");
     private static final List<String> DOC_EXTENSIONS = List.of(".md", ".rst", ".adoc");
     private static final List<String> CONFIG_EXTENSIONS =
             List.of(".yml", ".yaml", ".properties", ".json", ".toml", ".ini", ".conf", ".xml");
@@ -75,12 +84,12 @@ public class SecretEvidenceBuilder {
 
     /** An identifier followed by an assignment; a colon before "//" is a URL scheme, not an assignment. */
     private static final Pattern ASSIGNMENT =
-            Pattern.compile("([A-Za-z_][A-Za-z0-9_.\\-]*)[\"'\\]]*\\s*(?::=|=>|=|:(?!//))");
+            Pattern.compile("([A-Za-z_][A-Za-z0-9_.\\-]{0,99})[\"'\\]]{0,4}\\s{0,20}(?::=|=>|=|:(?!//))");
     private static final List<String> COMMENT_STARTS = List.of("#", "//", "*", "--", "<!--");
 
     /** A URL's authority (group 1), a bare localhost or a bare IPv4 address. */
     private static final Pattern HOST_MENTION = Pattern.compile(
-            "(?i)\\b[a-z][a-z0-9+.\\-]*://([^\\s/?#\"'`<>\\\\,;()]*)"
+            "(?i)\\b[a-z][a-z0-9+.\\-]{0,29}://([^\\s/?#\"'`<>\\\\,;()]*)"
                     + "|(?<![\\w.\\-])localhost(?![\\w\\-]|\\.\\w)"
                     + "|(?<![\\w.])(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?!\\w|\\.\\d)");
     private static final Pattern HOST_AND_PORT =
@@ -106,12 +115,13 @@ public class SecretEvidenceBuilder {
         SecretTokenFormats.Format format = value == null
                 ? null
                 : tokenFormats.formatOf(value).orElse(null);
+        Path checkout = absolute(repoDir);
         List<Place> places = group.candidates().stream()
-                .map(candidate -> placeOf(candidate, value, root))
+                .map(candidate -> placeOf(candidate, value, root, checkout))
                 .toList();
         Head head = value == null || root == null ? Head.empty() : searchHead(root, value, group.candidates());
         boolean inHead = value == null
-                ? !group.candidates().isEmpty() && fileInCheckout(root, group.candidates().get(0).file()) != null
+                ? !group.candidates().isEmpty() && fileInCheckout(root, relativePath(group.candidates().get(0).file(), root, checkout)) != null
                 : head.inTests() + head.elsewhere() > 0;
 
         return new SecretEvidence(
@@ -184,23 +194,21 @@ public class SecretEvidenceBuilder {
     }
 
     /**
-     * The kind of key the PEM headers announce, read from the value, or from the matched text when the value has
-     * no header. Of several blocks the most sensitive one counts.
+     * The kind of key the PEM headers announce, in the value and in every candidate's matched text. The most
+     * sensitive one counts, since a public key may be dismissed without asking anyone.
      */
     private static PemType pemType(String value, List<SecretCandidate> candidates) {
-        if (value != null && PEM_HEADER.matcher(value).find()) {
-            return pemType(value);
-        }
-        return candidates.stream()
-                .map(SecretCandidate::match)
-                .filter(match -> match != null && PEM_HEADER.matcher(match).find())
+        List<PemType> types = new ArrayList<>();
+        Stream.concat(Stream.of(value), candidates.stream().map(SecretCandidate::match))
+                .filter(Objects::nonNull)
+                .forEach(text -> addPemTypes(text, types));
+        return Stream.of(PemType.PRIVATE_KEY, PemType.ENCRYPTED_PRIVATE_KEY, PemType.CERTIFICATE, PemType.PUBLIC_KEY)
+                .filter(types::contains)
                 .findFirst()
-                .map(SecretEvidenceBuilder::pemType)
                 .orElse(PemType.NONE);
     }
 
-    private static PemType pemType(String text) {
-        List<PemType> types = new ArrayList<>();
+    private static void addPemTypes(String text, List<PemType> types) {
         Matcher header = PEM_HEADER.matcher(text);
         boolean found = header.find();
         while (found) {
@@ -217,10 +225,6 @@ public class SecretEvidenceBuilder {
                 types.add(PemType.PUBLIC_KEY);
             }
         }
-        return Stream.of(PemType.PRIVATE_KEY, PemType.ENCRYPTED_PRIVATE_KEY, PemType.CERTIFICATE, PemType.PUBLIC_KEY)
-                .filter(types::contains)
-                .findFirst()
-                .orElse(PemType.NONE);
     }
 
     private static boolean isSshPublicKey(String value, List<SecretCandidate> candidates) {
@@ -243,18 +247,28 @@ public class SecretEvidenceBuilder {
             return null;
         }
         List<String> fields = new ArrayList<>();
-        payload.fieldNames().forEachRemaining(fields::add);
-        StringBuilder summary = new StringBuilder("alg=").append(header.path("alg").asText());
+        payload.fieldNames().forEachRemaining(field -> {
+            if (fields.size() < MAX_JWT_FIELDS) {
+                fields.add(bounded(field));
+            }
+        });
+        StringBuilder summary = new StringBuilder("alg=").append(bounded(header.path("alg").asText()));
         if (header.has("typ")) {
-            summary.append(", typ=").append(header.path("typ").asText());
+            summary.append(", typ=").append(bounded(header.path("typ").asText()));
         }
         summary.append(", fields=").append(fields);
         for (String claim : List.of("iss", "exp")) {
             if (payload.path(claim).isValueNode()) {
-                summary.append(", ").append(claim).append('=').append(payload.path(claim).asText());
+                summary.append(", ").append(claim).append('=').append(bounded(payload.path(claim).asText()));
             }
         }
         return summary.toString();
+    }
+
+    /** Text the repository's author controls, made short and kept on one line. */
+    private static String bounded(String text) {
+        String printable = UNPRINTABLE.matcher(text).replaceAll("");
+        return printable.length() <= MAX_JWT_TEXT ? printable : printable.substring(0, MAX_JWT_TEXT);
     }
 
     /** The JSON object a Base64url segment holds, or null when it holds none. */
@@ -269,11 +283,52 @@ public class SecretEvidenceBuilder {
 
     // The places the scanner reported
 
-    private Place placeOf(SecretCandidate candidate, String value, Path root) {
-        String file = candidate.file() == null ? "" : candidate.file();
-        return new Place(candidate.file(), candidate.line(), candidate.commit(), candidate.commitDate(),
-                pathClass(file), profile(file), variableName(candidate.match(), value),
-                isComment(lineOf(candidate, value, root)));
+    private Place placeOf(SecretCandidate candidate, String value, Path root, Path checkout) {
+        String relative = relativePath(candidate.file(), root, checkout);
+        return new Place(relative == null ? candidate.file() : relative,
+                candidate.line(), candidate.commit(), candidate.commitDate(),
+                relative == null ? PathClass.CODE : pathClass(relative),
+                relative == null ? null : profile(relative),
+                variableName(candidate.match(), value),
+                isComment(lineOf(candidate, relative, value, root)));
+    }
+
+    /**
+     * The reported path relative to the checkout, so that the name of the clone's directory says nothing about a
+     * file; null for a path that is outside the checkout or leaves it.
+     */
+    private static String relativePath(String file, Path root, Path checkout) {
+        if (file == null || file.isEmpty()) {
+            return null;
+        }
+        try {
+            Path path = Path.of(file).normalize();
+            if (path.isAbsolute()) {
+                Path base = Stream.of(root, checkout)
+                        .filter(candidate -> candidate != null && path.startsWith(candidate))
+                        .findFirst()
+                        .orElse(null);
+                if (base == null) {
+                    return null;
+                }
+                return base.relativize(path).toString();
+            }
+            return path.startsWith("..") ? null : path.toString();
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /** The checkout as given, which an absolute reported path may use in place of its real path. */
+    private static Path absolute(String repoDir) {
+        if (repoDir == null || repoDir.isBlank()) {
+            return null;
+        }
+        try {
+            return Path.of(repoDir).toAbsolutePath().normalize();
+        } catch (InvalidPathException | IOError e) {
+            return null;
+        }
     }
 
     /** The first class that applies, in the order of {@link PathClass}. */
@@ -293,7 +348,9 @@ public class SecretEvidenceBuilder {
         if (!Collections.disjoint(tokens, TEST_TOKENS)) {
             return PathClass.TEST;
         }
-        if (!Collections.disjoint(tokens, EXAMPLE_TOKENS)) {
+        if (!Collections.disjoint(tokens, EXAMPLE_TOKENS)
+                || PATH_TOKEN_BOUNDARY.splitAsStream(path.substring(path.lastIndexOf('/') + 1))
+                .anyMatch(token -> TEMPLATE_TOKENS.contains(token.toLowerCase(Locale.ROOT)))) {
             return PathClass.EXAMPLE;
         }
         if (lower.contains("/docs/") || lower.contains("/doc/") || DOC_EXTENSIONS.stream().anyMatch(name::endsWith)) {
@@ -329,23 +386,42 @@ public class SecretEvidenceBuilder {
     }
 
     /**
-     * The identifier the value is assigned to. Only the text before the value is read, so the name cannot carry it;
-     * without the value's position in the match there is no name.
+     * The identifier of the assignment nearest to the value. Only the text before the value is read, so the name
+     * cannot carry it; without the value's position in the match there is no name.
      */
     private static String variableName(String match, String value) {
         if (match == null || value == null || match.indexOf(value) < 0) {
             return null;
         }
-        Matcher assignment = ASSIGNMENT.matcher(match.substring(0, match.indexOf(value)));
-        return assignment.find() ? assignment.group(1) : null;
+        int at = match.indexOf(value);
+        int end = match.indexOf('\n', at);
+        int lineStart = match.lastIndexOf('\n', at) + 1;
+        if ((end < 0 ? match.length() : end) - lineStart > MAX_LINE_CHARS) {
+            return null;
+        }
+        String[] lines = match.substring(0, at).split("\n", -1);
+        for (int i = lines.length - 1; i >= 0; i--) {
+            if (lines[i].length() > MAX_LINE_CHARS) {
+                continue;
+            }
+            String name = null;
+            Matcher assignment = ASSIGNMENT.matcher(lines[i]);
+            while (assignment.find()) {
+                name = assignment.group(1);
+            }
+            if (name != null) {
+                return name;
+            }
+        }
+        return null;
     }
 
     /**
      * The checkout's line that holds the value, preferably the reported one (without a value: the reported one),
      * else the first line of the matched text.
      */
-    private String lineOf(SecretCandidate candidate, String value, Path root) {
-        String content = textOf(fileInCheckout(root, candidate.file()));
+    private String lineOf(SecretCandidate candidate, String file, String value, Path root) {
+        String content = textOf(fileInCheckout(root, file));
         if (content != null) {
             String[] lines = content.split("\n", -1);
             String wanted = value == null ? "" : firstLine(normalized(value));
@@ -372,7 +448,7 @@ public class SecretEvidenceBuilder {
     /** A PEM boundary starts with dashes like an SQL comment, but is not one. */
     private static boolean isComment(String line) {
         String trimmed = line.strip();
-        return !trimmed.startsWith("-----") && COMMENT_STARTS.stream().anyMatch(trimmed::startsWith);
+        return line.length() <= MAX_LINE_CHARS && !trimmed.startsWith("-----") && COMMENT_STARTS.stream().anyMatch(trimmed::startsWith);
     }
 
     // The checkout
@@ -493,6 +569,9 @@ public class SecretEvidenceBuilder {
         // The value is cut out before hosts are read, so that no part of it is taken for a host.
         String[] lines = content.replace(value, withoutCredentials(value) + "\n".repeat(height)).split("\n", -1);
         for (int i = window.nextSetBit(0); i >= 0 && i < lines.length; i = window.nextSetBit(i + 1)) {
+            if (lines[i].length() > MAX_LINE_CHARS) {
+                continue;
+            }
             Matcher mention = HOST_MENTION.matcher(lines[i]);
             while (hosts.size() < MAX_HOSTS && mention.find()) {
                 String host = hostOf(mention);
