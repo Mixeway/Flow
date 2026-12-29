@@ -7,6 +7,7 @@ import io.mixeway.mixewayflowapi.db.entity.CodeRepoBranch;
 import io.mixeway.mixewayflowapi.db.entity.Finding;
 import io.mixeway.mixewayflowapi.domain.finding.CreateFindingService;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.Secret;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretCandidate;
 import io.mixeway.mixewayflowapi.utils.ScannerProcesses;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
@@ -51,6 +52,18 @@ public class SecretsService {
      * @throws InterruptedException If the scanning process is interrupted.
      */
     public void runGitleaks(String repoDir, CodeRepo codeRepo, CodeRepoBranch branch) throws IOException, InterruptedException {
+        List<Finding> findings = scan(repoDir, codeRepo, branch).stream()
+                .map(SecretCandidate::finding)
+                .collect(Collectors.toList());
+        createFindingService.saveFindings(findings, branch, codeRepo, Finding.Source.SECRETS, null);
+    }
+
+    /**
+     * Scans the branch for secrets without saving anything.
+     *
+     * @return the secrets Gitleaks found and the filter kept, followed by those only GitHub secret scanning knows about
+     */
+    List<SecretCandidate> scan(String repoDir, CodeRepo codeRepo, CodeRepoBranch branch) throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder("gitleaks", "detect", "--source", ".", "-r", "secrets.json");
         pb.directory(new File(repoDir));
         executeCommand(pb);
@@ -85,15 +98,28 @@ public class SecretsService {
         log.info("[GitLeaks SecretScan] GitLeaks Secret scan performed. Found {} threats [for: {}], recognized {} as valid findings.", secrets.size(), repoDir, filterResults.stream().filter(Boolean::booleanValue).count());
         List<Finding> findings = createFindingService.mapSecretsToFindings(secrets, branch, codeRepo);
 
-        List<Finding> filteredFindings = new ArrayList<>();
-        for (int i = 0; i < findings.size() && i < filterResults.size(); i++) {
-            if (filterResults.get(i)) {
-                filteredFindings.add(findings.get(i));
+        List<SecretCandidate> candidates = new ArrayList<>(gitleaksCandidates(secrets, findings, filterResults));
+        log.info("[GitLeaks SecretScan] GitLeaks Secret scan results saved [for: {}]", repoDir);
+        candidates.addAll(secretScanningAlertService.candidatesMissedByFlow(codeRepo, branch,
+                candidates.stream().map(SecretCandidate::finding).collect(Collectors.toList())));
+        return candidates;
+    }
+
+    /**
+     * The Gitleaks secrets the filter kept, each with its finding. {@code findings} and {@code kept} follow the order
+     * of {@code secrets}; a secret the filter gave no answer for is dropped.
+     */
+    static List<SecretCandidate> gitleaksCandidates(List<Secret> secrets, List<Finding> findings, List<Boolean> kept) {
+        List<SecretCandidate> candidates = new ArrayList<>();
+        for (int i = 0; i < findings.size() && i < kept.size(); i++) {
+            if (kept.get(i)) {
+                Secret secret = secrets.get(i);
+                candidates.add(new SecretCandidate(findings.get(i), secret.getSecret(), secret.getMatch(),
+                        secret.getFile(), secret.getStartLine(), secret.getCommit(), secret.getDate(),
+                        secret.getRuleId(), secret.getEntropy(), SecretCandidate.Origin.GITLEAKS));
             }
         }
-        log.info("[GitLeaks SecretScan] GitLeaks Secret scan results saved [for: {}]", repoDir);
-        filteredFindings.addAll(secretScanningAlertService.findingsMissedByFlow(codeRepo, branch, filteredFindings));
-        createFindingService.saveFindings(filteredFindings, branch, codeRepo, Finding.Source.SECRETS, null);
+        return candidates;
     }
 
     /**

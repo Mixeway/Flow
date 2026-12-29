@@ -692,47 +692,58 @@ public class CreateFindingService {
         }).collect(Collectors.toList());
     }
 
-    /**
-     * Secret scanning alerts recorded the way Gitleaks findings are. The explanation ends with the same
-     * fingerprint, {@code commit:path:rule:line}, with the secret type in place of the rule. The secret itself
-     * is not written into the explanation; it only takes part in the fingerprint hash.
-     */
+    /** {@link #mapSecretScanningOccurrenceToFinding} for each occurrence, without those it cannot record. */
     @Transactional
     public List<Finding> mapSecretScanningOccurrencesToFindings(List<SecretScanningOccurrence> occurrences, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
         List<Finding> findings = new ArrayList<>();
 
         for (SecretScanningOccurrence occurrence : occurrences) {
-            SecretScanningAlert alert = occurrence.alert();
-            String name = alert.vulnerabilityName();
-            String location = occurrence.location();
-            String file = SecretScanningOccurrence.normalizedPath(occurrence.path());
-            if (name == null || location == null || file == null) {
-                log.warn("[CreateFindingService] Skipping secret scanning alert {} of {} without a type or location",
-                        alert.getNumber(), codeRepo.getName());
-                continue;
+            Finding finding = mapSecretScanningOccurrenceToFinding(occurrence, codeRepo, codeRepoBranch);
+            if (finding != null) {
+                findings.add(finding);
             }
-            Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(name, null, alert.getHtmlUrl(), null, null, null, null, null);
-            String rule = alert.getSecretType() == null ? "" : alert.getSecretType();
-            String commit = occurrence.commitSha() == null ? "" : occurrence.commitSha().trim().toLowerCase();
-            String explanation = "Found Secret in file " + file + ". Full fingerprint: "
-                    + commit + ":" + file + ":" + rule + ":" + occurrence.line();
-            Finding finding = new Finding(
-                    vulnerability,
-                    null,
-                    codeRepoBranch,
-                    codeRepo,
-                    null,
-                    explanation,
-                    location,
-                    Finding.Severity.CRITICAL,
-                    Finding.Source.SECRETS
-            );
-            finding.identifyBy(FindingFingerprint.ofSecret(
-                    SecretScanningOccurrence.normalizedPath(occurrence.path()), alert.getSecretType(), alert.getSecret()));
-            findings.add(finding);
         }
 
         return findings;
+    }
+
+    /**
+     * A secret scanning alert recorded the way a Gitleaks finding is. The explanation ends with the same
+     * fingerprint, {@code commit:path:rule:line}, with the secret type in place of the rule. The secret itself
+     * is not written into the explanation; it only takes part in the fingerprint hash.
+     *
+     * @return the finding, or null when the alert has no type or location
+     */
+    @Transactional
+    public Finding mapSecretScanningOccurrenceToFinding(SecretScanningOccurrence occurrence, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
+        SecretScanningAlert alert = occurrence.alert();
+        String name = alert.vulnerabilityName();
+        String location = occurrence.location();
+        String file = SecretScanningOccurrence.normalizedPath(occurrence.path());
+        if (name == null || location == null || file == null) {
+            log.warn("[CreateFindingService] Skipping secret scanning alert {} of {} without a type or location",
+                    alert.getNumber(), codeRepo.getName());
+            return null;
+        }
+        Vulnerability vulnerability = getOrCreateVulnerabilityService.getOrCreate(name, null, alert.getHtmlUrl(), null, null, null, null, null);
+        String rule = alert.getSecretType() == null ? "" : alert.getSecretType();
+        String commit = occurrence.commitSha() == null ? "" : occurrence.commitSha().trim().toLowerCase();
+        String explanation = "Found Secret in file " + file + ". Full fingerprint: "
+                + commit + ":" + file + ":" + rule + ":" + occurrence.line();
+        Finding finding = new Finding(
+                vulnerability,
+                null,
+                codeRepoBranch,
+                codeRepo,
+                null,
+                explanation,
+                location,
+                Finding.Severity.CRITICAL,
+                Finding.Source.SECRETS
+        );
+        finding.identifyBy(FindingFingerprint.ofSecret(
+                SecretScanningOccurrence.normalizedPath(occurrence.path()), alert.getSecretType(), alert.getSecret()));
+        return finding;
     }
 
     public List<Finding> mapKicsReportToFindings(KicsReport kicsReport, CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {

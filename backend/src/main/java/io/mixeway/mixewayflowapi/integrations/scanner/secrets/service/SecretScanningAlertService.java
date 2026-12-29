@@ -9,6 +9,7 @@ import io.mixeway.mixewayflowapi.domain.settings.FindSettingsService;
 import io.mixeway.mixewayflowapi.integrations.repo.apiclient.GitHubApiClientService;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.SecretScanningPatterns;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningAlert;
+import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretCandidate;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningLocation;
 import io.mixeway.mixewayflowapi.integrations.scanner.secrets.dto.SecretScanningOccurrence;
 import lombok.RequiredArgsConstructor;
@@ -44,12 +45,19 @@ public class SecretScanningAlertService {
     private final GitHubApiClientService gitHubApiClientService;
     private final CreateFindingService createFindingService;
 
+    /** The findings of {@link #candidatesMissedByFlow}. */
+    public List<Finding> findingsMissedByFlow(CodeRepo codeRepo, CodeRepoBranch codeRepoBranch, List<Finding> flowFindings) {
+        return candidatesMissedByFlow(codeRepo, codeRepoBranch, flowFindings).stream()
+                .map(SecretCandidate::finding)
+                .toList();
+    }
+
     /**
      * Open secret scanning alerts, at the files and lines Flow did not already report, as secret findings of the branch.
      * Empty unless GitHub Advanced Security is enabled. Secret scanning is not per branch, so the repository's open
      * alerts are added to the branch being scanned.
      */
-    public List<Finding> findingsMissedByFlow(CodeRepo codeRepo, CodeRepoBranch codeRepoBranch, List<Finding> flowFindings) {
+    public List<SecretCandidate> candidatesMissedByFlow(CodeRepo codeRepo, CodeRepoBranch codeRepoBranch, List<Finding> flowFindings) {
         try {
             if (!appliesTo(codeRepo, codeRepoBranch)) {
                 return List.of();
@@ -72,12 +80,28 @@ public class SecretScanningAlertService {
             List<SecretScanningOccurrence> missed = placesMissedByFlow(places, flowFindings);
             log.info("[Secret scanning] {} of {} secret locations for {} were not found by Flow and are added",
                     missed.size(), places.size(), codeRepo.getName());
-            return createFindingService.mapSecretScanningOccurrencesToFindings(missed, codeRepo, codeRepoBranch);
+            List<SecretCandidate> candidates = new ArrayList<>();
+            for (SecretScanningOccurrence place : missed) {
+                Finding finding = createFindingService.mapSecretScanningOccurrenceToFinding(place, codeRepo, codeRepoBranch);
+                if (finding != null) {
+                    candidates.add(candidateOf(place, finding));
+                }
+            }
+            return candidates;
         } catch (Exception e) {
             log.warn("[Secret scanning] Could not import secret scanning alerts for {}, keeping Flow's secret findings only: {}",
                     codeRepo.getName(), e.getMessage());
             return List.of();
         }
+    }
+
+    /** GitHub gives no matched text, entropy or commit date; the value only when the alert carries it. */
+    private static SecretCandidate candidateOf(SecretScanningOccurrence place, Finding finding) {
+        SecretScanningAlert alert = place.alert();
+        String rule = alert.getSecretType() == null ? "" : alert.getSecretType();
+        return new SecretCandidate(finding, alert.getSecret(), null,
+                SecretScanningOccurrence.normalizedPath(place.path()), place.line(), place.commitSha(), null,
+                rule, null, SecretCandidate.Origin.GITHUB);
     }
 
     private boolean appliesTo(CodeRepo codeRepo, CodeRepoBranch codeRepoBranch) {
