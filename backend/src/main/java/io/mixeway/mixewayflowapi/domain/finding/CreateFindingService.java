@@ -51,6 +51,8 @@ public class CreateFindingService {
     private static final String AI_FALSE_POSITIVE_COMMENT = "Assessed and suppressed by AI";
     private static final String AI_REOPENED_COMMENT =
             "Reopened by AI: a re-assessment no longer considers this a false positive";
+    private static final String REOPENED_BY_PERSON_COMMENT =
+            "Reopened: a person re-activated this secret against the AI assessment";
 
     private final FindingRepository findingRepository;
     private final GetOrCreateVulnerabilityService getOrCreateVulnerabilityService;
@@ -272,15 +274,39 @@ public class CreateFindingService {
         }
         row.copyAiVerificationFrom(origin);
         if (origin.isAiOverriddenByUser()) {
-            row.overrideAi();
+            takeOverOverride(row);
         }
     }
 
-    /** The row speaking for a value on a branch: one still reported before a removed one, then the latest updated. */
+    /**
+     * A person's re-activation of a value reaches its other rows: what the AI did to them is undone, the
+     * suppression it made and the severity it lowered. A suppression made by a person stays.
+     */
+    private void takeOverOverride(Finding row) {
+        Finding.Severity previous = row.getSeverity();
+        row.overrideAi();
+        if (row.getSeverity() != previous) {
+            row.addComment(new Comment(severityRestoredComment(row), row));
+        }
+        if (row.isSuppressedByAi()) {
+            row.updateStatus(Finding.Status.EXISTING, null);
+            addCommentOnce(row, REOPENED_BY_PERSON_COMMENT);
+        }
+    }
+
+    private static String severityRestoredComment(Finding finding) {
+        return "AI assessment changed — severity restored to " + finding.getSeverity();
+    }
+
+    /**
+     * The row speaking for a value on a branch: one a person re-activated against the AI first, as that decision
+     * outweighs the AI's; then one still reported before a removed one; then the latest updated.
+     */
     private static Finding bestAssessedOn(List<Finding> assessed, CodeRepoBranch branch) {
         return assessed.stream()
                 .filter(finding -> isSameBranch(finding.getCodeRepoBranch(), branch))
-                .max(Comparator.<Finding, Boolean>comparing(finding -> finding.getStatus() != Finding.Status.REMOVED)
+                .max(Comparator.<Finding, Boolean>comparing(Finding::isAiOverriddenByUser)
+                        .thenComparing(finding -> finding.getStatus() != Finding.Status.REMOVED)
                         .thenComparing(Finding::getUpdatedDate, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .orElse(null);
     }
@@ -504,7 +530,10 @@ public class CreateFindingService {
         return findings.size();
     }
 
-    /** By value where it is known, by place otherwise; always of the same vulnerability. */
+    /**
+     * By value where it is known, by place otherwise; always of the same vulnerability. The place alone reaches
+     * only rows without a value: another value on the same line has its own assessment.
+     */
     private Set<Finding> findRowsOfSecrets(CodeRepoBranch branch, List<SecretRow> rows) {
         Set<Finding> findings = new LinkedHashSet<>();
         List<SecretRow> byValue = rows.stream().filter(row -> row.fingerprint() != null).toList();
@@ -521,7 +550,8 @@ public class CreateFindingService {
                 findingRepository.findByBranchAndLocationAndSourceExcludingStatus(
                                 branch, row.location(), Finding.Source.SECRETS, Finding.Status.REMOVED)
                         .stream()
-                        .filter(finding -> isOfVulnerability(finding, row.vulnerabilityId()))
+                        .filter(finding -> finding.getFingerprint() == null
+                                && isOfVulnerability(finding, row.vulnerabilityId()))
                         .forEach(findings::add);
             }
         }
@@ -559,7 +589,7 @@ public class CreateFindingService {
                 : classification.severity();
         if (finding.adjustSeverity(target)) {
             String message = finding.getSeverity() == finding.getScannerSeverity()
-                    ? "AI assessment changed — severity restored to " + finding.getSeverity()
+                    ? severityRestoredComment(finding)
                     : "AI assessment: " + classification.label() + " — severity changed from " + previous
                             + " to " + finding.getSeverity();
             finding.addComment(new Comment(message, finding));

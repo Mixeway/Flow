@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -266,6 +267,92 @@ class SecretAssessmentTest {
         assertEquals(Finding.Severity.CRITICAL, onFeature.getSeverity());
         assertTrue(onFeature.isAiOverriddenByUser());
         assertEquals(Finding.AiVerificationGrade.FALSE_POSITIVE, onFeature.getAiVerificationGrade());
+    }
+
+    @Test
+    void overrideOnTheDefaultBranchReopensWhatAiSuppressedOnTheFeatureBranch() {
+        assessedInRepo(overridden(mockSuppressed(row(main, "a.env:3", "K"))));
+        Finding onFeature = mockSuppressed(row(feature, "a.env:7", "K"));
+
+        scan(feature, List.of(onFeature), finding(feature, "a.env:7", "K"));
+        scan(feature, List.of(onFeature), finding(feature, "a.env:7", "K"));
+
+        assertEquals(Finding.Status.EXISTING, onFeature.getStatus());
+        assertTrue(onFeature.isAiOverriddenByUser());
+        assertFalse(onFeature.isSuppressedByAi());
+        assertEquals(1, onFeature.getComments().stream()
+                .filter(comment -> "Reopened: a person re-activated this secret against the AI assessment"
+                        .equals(comment.getMessage()))
+                .count());
+    }
+
+    @Test
+    void overrideOnTheDefaultBranchLeavesAPersonsSuppressionAlone() {
+        assessedInRepo(overridden(mockSuppressed(row(main, "a.env:3", "K"))));
+        Finding onFeature = row(feature, "a.env:7", "K");
+        onFeature.setAiAssessment(Finding.AiVerificationGrade.FALSE_POSITIVE, 0.85, "why", "rotate", "MOCK_OR_PLACEHOLDER");
+        onFeature.suppress("ACCEPTED");
+
+        scan(feature, List.of(onFeature), finding(feature, "a.env:7", "K"));
+
+        assertEquals(Finding.Status.SUPRESSED, onFeature.getStatus());
+        assertEquals(Finding.SuppressedReason.ACCEPTED, onFeature.getSuppressedReason());
+        assertTrue(onFeature.isAiOverriddenByUser());
+    }
+
+    @Test
+    void overrideOnTheDefaultBranchRestoresALoweredSeverityWithAComment() {
+        assessedInRepo(overridden(lowered(row(main, "a.env:3", "K"))));
+        Finding onFeature = lowered(row(feature, "a.env:3", "K"));
+
+        scan(feature, List.of(onFeature), finding(feature, "a.env:3", "K"));
+
+        assertEquals(Finding.Severity.CRITICAL, onFeature.getSeverity());
+        assertNull(onFeature.getOriginalSeverity());
+        assertHasComment(onFeature, "AI assessment changed — severity restored to CRITICAL");
+    }
+
+    @Test
+    void rowAPersonReactivatedIsPreferredAsTheOrigin() {
+        Finding reactivated = overridden(mockSuppressed(row(main, "a.env:3", "K")));
+        updatedAt(reactivated, LocalDateTime.of(2026, 1, 1, 0, 0));
+        Finding suppressed = mockSuppressed(row(main, "a.env:10", "K"));
+        updatedAt(suppressed, LocalDateTime.of(2026, 2, 1, 0, 0));
+        assessedInRepo(reactivated, suppressed);
+        Finding onFeature = finding(feature, "a.env:3", "K");
+
+        scan(feature, List.of(), onFeature);
+
+        assertEquals(Finding.Status.NEW, onFeature.getStatus());
+        assertTrue(onFeature.isAiOverriddenByUser());
+    }
+
+    @Test
+    void assessmentWithoutAFingerprintDoesNotReachAnotherValuesRow() {
+        Finding identified = row(main, "a.env:3", "K");
+        Finding unidentified = known(new Finding(vulnerability, null, main, repo, null, "Found Secret in file a.env",
+                "a.env:3", Finding.Severity.CRITICAL, Finding.Source.SECRETS));
+        when(findingRepository.findByBranchAndLocationAndSourceExcludingStatus(
+                main, "a.env:3", Finding.Source.SECRETS, Finding.Status.REMOVED))
+                .thenReturn(List.of(identified, unidentified));
+
+        int updated = createFindingService.saveSecretAssessment(main,
+                List.of(new CreateFindingService.SecretRow(7L, null, "a.env:3")),
+                new SecretAssessment(SecretClassification.MOCK_OR_PLACEHOLDER, 0.85, "why", "rotate"));
+
+        assertEquals(1, updated);
+        assertEquals(Finding.AiVerificationGrade.NOT_VERIFIED, identified.getAiVerificationGrade());
+        assertEquals(Finding.AiVerificationGrade.FALSE_POSITIVE, unidentified.getAiVerificationGrade());
+    }
+
+    private static Finding overridden(Finding row) {
+        row.updateStatus(Finding.Status.EXISTING, null);
+        row.overrideAi();
+        return row;
+    }
+
+    private static void updatedAt(Finding row, LocalDateTime when) {
+        ReflectionTestUtils.setField(row, "updatedDate", when);
     }
 
     private int assess(Finding row, SecretClassification classification) {
