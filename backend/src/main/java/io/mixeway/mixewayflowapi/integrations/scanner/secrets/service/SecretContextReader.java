@@ -61,8 +61,8 @@ class SecretContextReader {
     }
 
     /**
-     * The texts of the given lines, unmasked: from the commit when it is a valid one, otherwise from the working tree.
-     * A line that cannot be read, for whatever reason, is missing from the result.
+     * The texts of the given lines, unmasked: from the commit, or from the working tree when none is given. A line that
+     * cannot be read, for whatever reason, a malformed commit included, is missing from the result.
      */
     Map<Integer, String> linesAt(String repoDir, String file, String commit, Collection<Integer> numbers) {
         Path root = realPath(repoDir);
@@ -71,7 +71,7 @@ class SecretContextReader {
             return Map.of();
         }
         String content;
-        if (isCommit(commit)) {
+        if (commit != null && !commit.isBlank()) {
             content = committedText(root, relative, commit);
         } else {
             Path inCheckout = fileInCheckout(root, relative);

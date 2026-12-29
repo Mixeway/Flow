@@ -513,6 +513,22 @@ class SecretFindingVerificationServiceTest {
     }
 
     @Test
+    void malformedCommitDoesNotFallBackToTheWorkingTree() throws Exception {
+        String hidden = "webhook_token = " + "Vu8" + "Kq2Zr";
+        write("app.env", "first=1\nsecond=22222\n" + hidden + "\n");
+        script(readFile("app.env", 1, 10), verdict("UNCERTAIN", 0.5));
+
+        // The commit id of a SHA-256 repository; its line 2 is not the one that stands there now.
+        assess(candidate(null, null, "app.env", 2, "0123456789abcdef".repeat(4)));
+
+        assertNoMessageContains(hidden);
+        assertTrue(lastContent(conversations().get(1)).contains("3| " + SecretMask.WITHHELD));
+        for (String blank : Arrays.asList(null, "", " ")) {
+            assertEquals(Map.of(2, "second=22222"), contextReader.linesAt(repo.toString(), "app.env", blank, List.of(2)));
+        }
+    }
+
+    @Test
     void withheldLineNextToAPemHeaderLeavesNeitherItsTextNorTheKey() throws IOException {
         String keyLine = "MIIEow" + "IBAAKCAQEA7bq2";
         String begin = "-----BEGIN RSA PRIVATE" + " KEY-----";
