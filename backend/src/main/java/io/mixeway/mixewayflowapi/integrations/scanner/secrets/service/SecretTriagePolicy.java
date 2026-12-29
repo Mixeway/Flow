@@ -9,7 +9,6 @@ import io.mixeway.mixewayflowapi.integrations.scanner.secrets.service.SecretEvid
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -166,20 +165,23 @@ public final class SecretTriagePolicy {
     /** Whether a citation points somewhere else than the secret's own places. */
     private static boolean citesAnotherPlace(List<Citation> citations, SecretEvidence evidence) {
         return citations != null && citations.stream()
-                .filter(Objects::nonNull)
+                .filter(citation -> citation != null && citation.file() != null)
                 .anyMatch(citation -> placesOf(evidence).stream().noneMatch(place -> isAt(place, citation)));
     }
 
+    /**
+     * Whether the citation may mean this place. The file's name is enough at the place's line: a bare name resolves
+     * to a file at the root even when the model meant the secret's own file deeper in the tree.
+     */
     private static boolean isAt(SecretEvidence.Place place, Citation citation) {
-        if (place == null || place.file() == null
-                || place.line() < citation.firstLine() || place.line() > citation.lastLine()) {
-            return false;
-        }
-        String file = place.file().replace('\\', '/');
-        while (file.startsWith("./")) {
-            file = file.substring(2);
-        }
-        return file.equals(citation.file());
+        return place != null && place.file() != null
+                && place.line() >= citation.firstLine() && place.line() <= citation.lastLine()
+                && fileName(place.file()).equals(fileName(citation.file()));
+    }
+
+    private static String fileName(String path) {
+        String slashed = path.replace('\\', '/');
+        return slashed.substring(slashed.lastIndexOf('/') + 1);
     }
 
     private static List<SecretEvidence.Place> placesOf(SecretEvidence evidence) {

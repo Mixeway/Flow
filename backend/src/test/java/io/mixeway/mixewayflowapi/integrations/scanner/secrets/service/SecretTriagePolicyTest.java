@@ -409,6 +409,22 @@ class SecretTriagePolicyTest {
     }
 
     @Test
+    void sameFileNameAtTheSecretsLineIsItsOwn() {
+        SecretEvidence facts = evidence().places(place("tests/unit/conftest.py", 12, PathClass.TEST)).build();
+
+        assertEquals(TEST_CREDENTIAL, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, facts,
+                new Citation("conftest.py", 12, 12)).classification());
+    }
+
+    @Test
+    void sameFileNameAtAnotherLineIsAnotherPlace() {
+        SecretEvidence facts = evidence().places(place("tests/unit/conftest.py", 12, PathClass.TEST)).build();
+
+        assertEquals(MOCK_OR_PLACEHOLDER, concludeCiting(verdict("MOCK_OR_PLACEHOLDER", 0.95), true, facts,
+                new Citation("conftest.py", 30, 30)).classification());
+    }
+
+    @Test
     void noCitationsMeansOnlyThePathSuggestsAMock() {
         for (List<Citation> citations : Arrays.asList(List.<Citation>of(), null,
                 Arrays.asList((Citation) null))) {
